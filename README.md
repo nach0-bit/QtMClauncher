@@ -23,7 +23,7 @@ Launcher nativo para Minecraft escrito en **C++ y Qt6**, diseñado desde cero pa
 Abre una terminal y ejecuta el siguiente comando. El instalador detectará tu distribución (`Fedora`, `Arch`, `Debian/Ubuntu` o `openSUSE`), instalará las dependencias necesarias, compilará el launcher optimizado para tu CPU y creará el acceso directo en el menú de aplicaciones:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nach0-bit/QtMClaucher/refs/heads/main/Install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/nach0-bit/QtMClauncher/refs/heads/main/Install.sh | bash
 ```
 
 ### Actualizar o desinstalar
@@ -32,7 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/nach0-bit/QtMClaucher/refs/heads/ma
 * **Para desinstalar** (conservando tus mundos y perfiles en `~/.local/share/qtmclauncher`):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nach0-bit/QtMClaucher/refs/heads/main/Install.sh | bash -s -- --remove
+curl -fsSL https://raw.githubusercontent.com/nach0-bit/QtMClauncher/refs/heads/main/Install.sh | bash -s -- --remove
 ```
 
 ---
@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/nach0-bit/QtMClaucher/refs/heads/ma
 Si prefieres clonar y compilar el código por tu cuenta:
 
 ```bash
-git clone https://github.com/nach0-bit/QtMClaucher
+git clone https://github.com/nach0-bit/QtMClauncher
 cd QtMClaucher
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-O3 -march=native"
 cmake --build build -j\$(nproc)
