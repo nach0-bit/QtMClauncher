@@ -42,7 +42,7 @@ private:
     void loadCfg();
     void saveCfg();
     bool parseNames(QStringList &names, QString &error) const;
-    void writeServerFiles(const QString &dir, const QStringList &names);
+    void writeServerFiles(const QString &dir, const QStringList &names, const QString &ver);
     bool acceptEula(const QString &dir);
     void startFlow();
     void launchProcess(const QString &java, const QString &dir);

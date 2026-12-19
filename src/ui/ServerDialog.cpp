@@ -10,6 +10,15 @@ static QString dashedUuid(const QString &u) {
     return u.mid(0, 8) + "-" + u.mid(8, 4) + "-" + u.mid(12, 4) + "-" + u.mid(16, 4) + "-" + u.mid(20);
 }
 
+// Hasta la 1.7.5 la lista blanca es white-list.txt (solo nombres); desde la 1.7.6 es whitelist.json (con UUID).
+static bool legacyWhitelist(const QString &ver) {
+    static const QRegularExpression rx("^1\\.(\\d+)(?:\\.(\\d+))?");
+    const QRegularExpressionMatch m = rx.match(ver);
+    if (!m.hasMatch()) return false;
+    const int minor = m.captured(1).toInt(), patch = m.captured(2).toInt();
+    return minor < 7 || (minor == 7 && patch < 6);
+}
+
 static QString safeName(QString v) {
     v.replace(QRegularExpression("[^A-Za-z0-9._-]"), "_");
     if (v.isEmpty() || v.startsWith('.')) v.prepend('v');
@@ -110,7 +119,7 @@ LocalServerDialog::LocalServerDialog(QWidget *parent, const QString &root, int m
         if (!parseNames(names, err)) { QMessageBox::warning(this, "Lista blanca", err); return; }
         const QString dir = serverDir(verBox->currentText());
         saveCfg();
-        writeServerFiles(dir, names);
+        writeServerFiles(dir, names, verBox->currentText());
         if (isRunning()) { proc->write("whitelist reload\n"); say("Lista aplicada y recargada en el servidor."); }
         else say("Lista guardada.");
     });
@@ -244,7 +253,7 @@ bool LocalServerDialog::parseNames(QStringList &names, QString &error) const {
     return true;
 }
 
-void LocalServerDialog::writeServerFiles(const QString &dir, const QStringList &names) {
+void LocalServerDialog::writeServerFiles(const QString &dir, const QStringList &names, const QString &ver) {
     // Solo se tocan las claves que maneja el launcher; el resto de server.properties queda como esté.
     const QString props = dir + "/server.properties";
     writeProp(props, "server-port", QString::number(portBox->value()));
@@ -252,6 +261,13 @@ void LocalServerDialog::writeServerFiles(const QString &dir, const QStringList &
     writeProp(props, "white-list", "true");
     writeProp(props, "enforce-whitelist", "true");
     writeProp(props, "server-ip", lanChk->isChecked() ? QString() : QStringLiteral("127.0.0.1"));
+    if (legacyWhitelist(ver)) {
+        // El servidor viejo lee white-list.txt (un nombre por línea) y lo pasa a minúsculas solo.
+        QDir().mkpath(dir);
+        QFile lf(dir + "/white-list.txt");
+        if (lf.open(QIODevice::WriteOnly | QIODevice::Truncate)) lf.write((names.join('\n') + "\n").toUtf8());
+        return;
+    }
     QJsonArray arr;
     for (const QString &n : names) {
         QJsonObject e;
@@ -340,7 +356,7 @@ void LocalServerDialog::startFlow() {
         res->java = java;
         res->ok = true;
     });
-    QObject::connect(t, &QThread::finished, this, [this, res, dir, names] {
+    QObject::connect(t, &QThread::finished, this, [this, res, dir, names, ver] {
         busy = false;
         if (!res->ok) {
             say(res->error);
@@ -348,7 +364,7 @@ void LocalServerDialog::startFlow() {
             updateUi();
             return;
         }
-        writeServerFiles(dir, names);
+        writeServerFiles(dir, names, ver);
         launchProcess(res->java, dir);
     });
     QObject::connect(t, &QThread::finished, t, &QObject::deleteLater);
