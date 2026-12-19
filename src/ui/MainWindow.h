@@ -85,6 +85,7 @@ private:
     LocalServerDialog *serverDlg = nullptr;
     QPushButton *localServerBtn = nullptr;
     QLabel *playInfo = nullptr;
+    QLineEdit *loaderVer = nullptr;   // Forge/NeoForge: versión elegida (vacía = automática)
     qint64 sessionStart = 0;   // inicio de la partida en curso (epoch en segundos), 0 = ninguna
     QString sessionDir;        // carpeta del perfil con el que se está jugando
     bool uploadingLog = false;

@@ -22,9 +22,29 @@ bool rulesAllow(const QJsonArray &rules) {
     return allowed;
 }
 
+// "grupo:artefacto[:clasificador]" de una librería, sin la versión: sirve para detectar la misma librería en dos versiones.
+static QString libKey(const QJsonObject &lib) {
+    const QStringList c = lib["name"].toString().split(':');
+    if (c.size() < 2) return QString();
+    QString k = c[0] + ":" + c[1];
+    if (c.size() >= 4) k += ":" + c[3];
+    return k;
+}
+
 void mergeVersionJson(QJsonObject &base, const QJsonObject &child) {
+    // Las del hijo van primero y pisan a las del padre con el mismo grupo:artefacto (como el launcher oficial):
+    // Forge y NeoForge traen versiones propias de librerías que vanilla también incluye, y no pueden convivir las dos.
     QJsonArray libsArr = child["libraries"].toArray();
-    for (const auto &v : base["libraries"].toArray()) libsArr.append(v);
+    QSet<QString> childKeys;
+    for (const auto &v : libsArr) {
+        const QString k = libKey(v.toObject());
+        if (!k.isEmpty()) childKeys.insert(k);
+    }
+    for (const auto &v : base["libraries"].toArray()) {
+        const QString k = libKey(v.toObject());
+        if (!k.isEmpty() && childKeys.contains(k)) continue;
+        libsArr.append(v);
+    }
     base["libraries"] = libsArr;
 
     if (child.contains("mainClass") && !child["mainClass"].toString().isEmpty())

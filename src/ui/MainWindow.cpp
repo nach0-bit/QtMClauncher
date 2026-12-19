@@ -3,6 +3,7 @@
 #include "mods/Modrinth.h"
 #include "ui/Dialogs.h"
 #include "ui/ServerDialog.h"
+#include "models/Loader.h"
 #include "ui/Theme.h"
 #include "utils/BugReport.h"
 #include "utils/FileManager.h"
@@ -99,7 +100,11 @@ void MainWindow::buildUi() {
     ver = new QComboBox;
     snap = new QCheckBox("Mostrar snapshots / betas / alphas");
     loader = new QComboBox;
-    loader->addItems({"Vanilla", "Fabric", "Quilt"});
+    loader->addItems({"Vanilla", "Fabric", "Quilt", "Forge", "NeoForge"});
+    loaderVer = new QLineEdit;
+    loaderVer->setPlaceholderText("Versión (vacío = automática)");
+    loaderVer->setToolTip("Forge/NeoForge: la versión exacta a usar, por ejemplo 47.2.0. Vacío = la recomendada; queda fijada la primera vez que se instala.");
+    loaderVer->setVisible(false);
     ram = new QSlider(Qt::Horizontal);
     maxRam = std::max(1024, totalRamMb());
     ram->setRange(512, maxRam);
@@ -230,6 +235,11 @@ void MainWindow::buildUi() {
     cl->addWidget(snap);
     cl->addWidget(section("LOADER"));
     cl->addWidget(loader);
+    cl->addWidget(loaderVer);
+    QObject::connect(loader, &QComboBox::currentIndexChanged, this, [this](int i) {
+        loaderVer->setVisible(isForgeLike(i));
+        loaderVer->clear();   // la versión de un loader no sirve para otro
+    });
     formBox.ws << sideCfg;
     sl->addWidget(sideCfg);
     playInfo = new QLabel;
@@ -376,6 +386,13 @@ void MainWindow::connectWorker() {
         sessionDir = store.list[store.current].dir;
     });
     QObject::connect(&worker, &Worker::gameStopped, this, [this] { recordSession(); });
+    QObject::connect(&worker, &Worker::loaderResolved, this, [this](const QString &v) {
+        // La primera vez queda fijada la versión elegida, para que una versión nueva de Forge no cambie el perfil sola.
+        if (!isForgeLike(loader->currentIndex()) || !loaderVer->text().trimmed().isEmpty()) return;
+        loaderVer->setText(v);
+        storeCurrent();
+        store.save();
+    });
     QObject::connect(snap, &QCheckBox::toggled, this, [this] { fillVersions(); });
     QObject::connect(ver, &QComboBox::activated, [this](int) { wanted = ver->currentText(); });
     QObject::connect(&worker, &Worker::manifestReady, this, [this](QByteArray d) {
@@ -420,6 +437,8 @@ void MainWindow::loadProfile(int idx) {
         const Profile p = store.list[idx];
         user->setText(p.user);
         loader->setCurrentIndex(p.loader);
+        loaderVer->setText(p.loaderVersion);
+        loaderVer->setVisible(isForgeLike(p.loader));
         ram->setValue(std::min(p.ramMb, maxRam));
         updRam();
         autoJava->setChecked(p.autoJava);
@@ -445,6 +464,7 @@ void MainWindow::storeCurrent() {
         p.user = user->text().trimmed();
         if (!ver->currentText().isEmpty()) p.version = ver->currentText();
         p.loader = loader->currentIndex();
+        p.loaderVersion = isForgeLike(p.loader) ? loaderVer->text().trimmed() : QString();
         p.ramMb = ram->value();
         p.java = java->text().trimmed().isEmpty() ? QStringLiteral("java") : java->text().trimmed();
         p.autoJava = autoJava->isChecked();
@@ -582,7 +602,7 @@ void MainWindow::connectContent() {
         QDesktopServices::openUrl(QUrl::fromLocalFile(d));
     });
 
-    QObject::connect(&worker, &Worker::packDone, this, [this](bool ok, QString name, QString mc, int ld) {
+    QObject::connect(&worker, &Worker::packDone, this, [this](bool ok, QString name, QString mc, int ld, QString lv) {
         formBox.setEnabled(true);
         play->setEnabled(true);
         if (!ok) { logLine("No se pudo importar el modpack."); return; }
@@ -594,6 +614,7 @@ void MainWindow::connectContent() {
         np.lastPlayed = 0;
         np.version = mc;
         np.loader = ld;
+        np.loaderVersion = lv;
         np.dir = pendingDir;
         np.ramMb = std::max(np.ramMb, std::min(4096, maxRam));
         store.list << np;
@@ -678,7 +699,7 @@ void MainWindow::connectContent() {
         logLine("Exportando el perfil (consulta Modrinth y arma el archivo)...");
         QStringList report;
         bool ok = false;
-        runInThread([&] { ok = exportMrpack(store.root, store.dirOf(pr), pr.name, pr.version, pr.loader, out, opt, report); });
+        runInThread([&] { ok = exportMrpack(store.root, store.dirOf(pr), pr.name, pr.version, pr.loader, pr.loaderVersion, out, opt, report); });
         formBox.setEnabled(true);
         play->setEnabled(true);
         for (const QString &l : report) logLine(l);
@@ -741,7 +762,7 @@ void MainWindow::connectPlay() {
         const Profile pr = store.list[store.current];
         Params p{ver->currentText(), ver->currentData().toString(), pr.user, pr.java, pr.ramMb,
                  pr.preset, pr.extra, pr.loader, pr.autoJava, store.dirOf(pr),
-                 pr.width, pr.height, pr.fullscreen, pr.server, pr.wrapper, pr.envVars, pr.customJar};
+                 pr.width, pr.height, pr.fullscreen, pr.server, pr.wrapper, pr.envVars, pr.customJar, pr.loaderVersion};
         static const QRegularExpression nameRx("^[A-Za-z0-9_]{3,16}$");
         if (p.version.isEmpty()) { logLine("Elegí una versión."); return; }
         if (!nameRx.match(p.user).hasMatch()) {
@@ -1010,7 +1031,7 @@ void MainWindow::handleDrop(const QStringList &paths) {
         const int n = int(report.filter(QRegularExpression("^Mod instalado: ")).size());
         if (n > 0) {
             notifier->show("Mods instalados", QString("%1 mod(s) en el perfil '%2'.").arg(n).arg(store.list[store.current].name));
-            if (loader->currentIndex() == 0) logLine("Aviso: este perfil es Vanilla. Elegí Fabric o Quilt para que carguen los mods.");
+            if (loader->currentIndex() == 0) logLine("Aviso: este perfil es Vanilla. Elegí un loader (Fabric, Quilt, Forge o NeoForge) para que carguen los mods.");
         }
     }
     if (!packs.isEmpty()) {

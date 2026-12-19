@@ -1,5 +1,7 @@
 #include "core/Worker.h"
 #include "core/ZipWriter.h"
+#include "core/ForgeLoader.h"
+#include "models/Loader.h"
 #include "utils/FileManager.h"
 #include "utils/JavaFinder.h"
 #include "utils/JsonParser.h"
@@ -137,10 +139,10 @@ void Worker::fetchManifest() {
 
 void Worker::importPack(const QString &mrpack, const QString &instDir) {
     stopFlag = false;
-    QString name, mc;
+    QString name, mc, loaderVer;
     int loader = 0;
-    const bool ok = doImportPack(mrpack, instDir, name, mc, loader);
-    emit packDone(ok, name, mc, loader);
+    const bool ok = doImportPack(mrpack, instDir, name, mc, loader, loaderVer);
+    emit packDone(ok, name, mc, loader, loaderVer);
 }
 
 void Worker::run(const Params &p) {
@@ -267,7 +269,7 @@ bool Worker::loadLoader(Http &http, const Params &p, const QString &mcVer, QJson
     return !out.isEmpty();
 }
 
-bool Worker::doImportPack(const QString &mrpack, const QString &instDir, QString &name, QString &mc, int &loader) {
+bool Worker::doImportPack(const QString &mrpack, const QString &instDir, QString &name, QString &mc, int &loader, QString &loaderVer) {
     const QString tmp = root + "/tmp/pack-" + QString::number(QDateTime::currentMSecsSinceEpoch());
     QDir().mkpath(tmp);
     struct Cleanup { QString d; ~Cleanup() { QDir(d).removeRecursively(); } } cleanup{tmp};
@@ -283,10 +285,13 @@ bool Worker::doImportPack(const QString &mrpack, const QString &instDir, QString
     if (mc.isEmpty()) { emit log("ERROR: el modpack no indica la versión de Minecraft."); return false; }
     if (deps.contains("fabric-loader")) loader = 1;
     else if (deps.contains("quilt-loader")) loader = 2;
-    else if (deps.contains("forge") || deps.contains("neoforge")) {
-        emit log("ERROR: este modpack usa Forge/NeoForge, que el launcher todavía no soporta."); return false;
-    } else loader = 0;
-    emit log(QString("Modpack '%1' para Minecraft %2 (%3)").arg(name, mc, QString(loader == 1 ? "Fabric" : loader == 2 ? "Quilt" : "vanilla")));
+    else if (deps.contains("neoforge")) { loader = LoaderNeoForge; loaderVer = deps["neoforge"].toString(); }
+    else if (deps.contains("forge")) { loader = LoaderForge; loaderVer = deps["forge"].toString(); }
+    else loader = 0;
+    if (isForgeLike(loader) && !modernForgeSupported(mc)) {
+        emit log("ERROR: este modpack usa " + loaderLabel(loader) + " con Minecraft " + mc + ". Por ahora solo se soporta 1.13 o superior."); return false;
+    }
+    emit log(QString("Modpack '%1' para Minecraft %2 (%3)").arg(name, mc, loaderLabel(loader)));
 
     static const QStringList okHosts{"cdn.modrinth.com", "github.com", "raw.githubusercontent.com", "gitlab.com"};
     QDir().mkpath(instDir);
@@ -358,8 +363,171 @@ bool Worker::buildJarmodClient(const QString &baseJar, const QString &jarmodsDir
     return true;
 }
 
-bool Worker::launch(const Params &p) {
+// Forge / NeoForge modernos: deja instalada (con el instalador oficial) la versión que hay que arrancar y devuelve su id.
+// Si ya está instalada no toca la red, así se puede jugar sin internet.
+bool Worker::prepareForgeLike(Http &http, const Params &p, QString &forgeId) {
+    const int kind = p.loader;
+    const QString name = loaderLabel(kind), mc = p.version;
+    const QString key = kind == LoaderNeoForge ? QStringLiteral("neoforge") : QStringLiteral("forge");
+    if (!modernForgeSupported(mc)) {
+        emit log("ERROR: " + name + " por ahora solo funciona con Minecraft 1.13 o superior (las versiones anteriores llegan en una próxima etapa).");
+        return false;
+    }
+    if (kind == LoaderNeoForge && neoForgePrefix(mc).isEmpty()) {
+        emit log("ERROR: NeoForge existe desde Minecraft 1.20.2. Para la " + mc + " usá Forge.");
+        return false;
+    }
+    const QString loadersDir = root + "/loaders";
+    auto jsonOf = [&](const QString &id) { return root + "/versions/" + id + "/" + id + ".json"; };
+
+    // 1) Ya instalada: se usa tal cual.
+    QString ver = p.loaderVersion.trimmed();
+    static const QRegularExpression verRx("^[0-9A-Za-z._-]{1,40}$");
+    if (!ver.isEmpty() && !verRx.match(ver).hasMatch()) {
+        emit log("ERROR: la versión del loader tiene caracteres no permitidos: '" + ver + "'.");
+        return false;
+    }
+    if (!ver.isEmpty()) {
+        QString id;
+        QFile cf(loadersDir + "/" + key + "-" + mc + "-" + ver + ".id");
+        if (cf.open(QIODevice::ReadOnly)) id = QString::fromUtf8(cf.readAll()).trimmed();
+        if (id.isEmpty()) id = expectedVersionId(kind, mc, ver);
+        if (QFile::exists(jsonOf(id))) { forgeId = id; emit log(name + " " + ver + " ya está instalado."); return true; }
+    } else {
+        const QString inst = installedLoaderVersion(root, kind, mc);
+        if (!inst.isEmpty()) {
+            emit loaderResolved(inst);
+            forgeId = expectedVersionId(kind, mc, inst);
+            emit log(name + " " + inst + " ya está instalado.");
+            return true;
+        }
+    }
+
+    // 2) Qué versión instalar.
+    if (ver.isEmpty()) {
+        emit log("Buscando " + name + " para Minecraft " + mc + "...");
+        QByteArray data;
+        const bool neo = kind == LoaderNeoForge;
+        if (!http.get(neo ? "https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml"
+                          : "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json", data)) {
+            emit log("ERROR: no pude consultar las versiones de " + name + " (¿sin internet?).");
+            return false;
+        }
+        ver = neo ? pickNeoForgeVersion(data, mc) : pickForgeVersion(data, mc);
+        if (ver.isEmpty()) { emit log("ERROR: " + name + " no tiene una versión para Minecraft " + mc + "."); return false; }
+        emit loaderResolved(ver);
+    }
+    emit log(name + " " + ver + " para Minecraft " + mc);
+
+    // 3) El instalador necesita la versión de Minecraft ya descargada (JSON y jar).
+    QJsonObject mj;
+    QString jarId = mc;
+    QSet<QString> visited;
+    if (!loadVersionJson(http, mc, p.url, mj, jarId, visited)) return false;
+    const QJsonObject client = mj["downloads"].toObject()["client"].toObject();
+    emit log("Descargando Minecraft " + mc + " (lo necesita el instalador)...");
+    if (!fetchTask(http, {client["url"].toString(), root + "/versions/" + mc + "/" + mc + ".jar", client["sha1"].toString()})) {
+        emit log("ERROR: no se pudo descargar el cliente de Minecraft " + mc + ".");
+        return false;
+    }
+
+    // 4) Java con el que correr el instalador (el mismo que pide esa versión de Minecraft).
+    const int req = mj["javaVersion"].toObject()["majorVersion"].toInt(17);
+    QString java = p.java;
+    if (p.autoJava) {
+        int fm = 0;
+        QString found = pickJava(req, fm, root + "/runtimes");
+        if (found.isEmpty() && !stopFlag) {
+            emit log(QString("No encontré Java %1 o superior en el sistema.").arg(req));
+            if (downloadJava(http, req, root, [this](const QString &s) { emit log(s); }, [this](int a, int b) { emit progress(a, b); }))
+                found = pickJava(req, fm, root + "/runtimes");
+        }
+        if (!found.isEmpty()) java = found;
+    }
+
+    // 5) Instalador oficial (se verifica con el .sha1 que publica el mismo Maven).
+    const QString url = loaderInstallerUrl(kind, mc, ver);
+    const QString dest = loadersDir + "/installers/" + QFileInfo(QUrl(url).path()).fileName();
+    QString sha1;
+    QByteArray shaData;
+    static const QRegularExpression shaRx("^[0-9a-fA-F]{40}$");
+    if (http.get(url + ".sha1", shaData)) {
+        const QString s = QString::fromLatin1(shaData).trimmed().left(40);
+        if (shaRx.match(s).hasMatch()) sha1 = s.toLower();
+    }
+    if (sha1.isEmpty()) emit log("Aviso: no pude obtener el .sha1 del instalador; no se puede verificar.");
+    emit log("Descargando el instalador de " + name + "...");
+    if (!fetchTask(http, {url, dest, sha1})) {
+        emit log("ERROR: no se pudo descargar el instalador de " + name + " (" + url + ").");
+        return false;
+    }
+
+    // 6) El instalador exige estos archivos del launcher oficial.
+    QDir().mkpath(root);
+    for (const QString &fn : {QStringLiteral("launcher_profiles.json"), QStringLiteral("launcher_profiles_microsoft_store.json")}) {
+        const QString lp = root + "/" + fn;
+        if (QFile::exists(lp)) continue;
+        QFile f(lp);
+        if (f.open(QIODevice::WriteOnly)) f.write("{\"profiles\":{},\"settings\":{},\"version\":3}\n");
+    }
+
+    // 7) Correr el instalador sin ventana.
+    QDir().mkpath(loadersDir);
+    QProcess proc;
+    proc.setWorkingDirectory(loadersDir);
+    proc.setProcessChannelMode(QProcess::MergedChannels);
+    proc.start(java, {"-jar", dest, "--installClient", root});
+    if (!proc.waitForStarted(10000)) { emit log("ERROR: no se pudo ejecutar Java para el instalador (" + java + ")."); return false; }
+    emit log("Instalando " + name + " (baja y procesa librerías: puede tardar varios minutos)...");
+    QString buf;
+    auto pump = [&] {
+        buf += QString::fromUtf8(proc.readAll());
+        buf.remove('\r');
+        int nl;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+            const QString line = buf.left(nl).trimmed();
+            buf.remove(0, nl + 1);
+            if (line.isEmpty() || line.startsWith("Considering") || line.startsWith("File exists") || line.startsWith("Checksum")) continue;
+            emit log("  [instalador] " + line);
+        }
+    };
+    while (!proc.waitForFinished(300)) {
+        pump();
+        if (stopFlag) { proc.kill(); proc.waitForFinished(3000); emit log("Cancelado."); return false; }
+    }
+    pump();
+    if (!buf.trimmed().isEmpty()) emit log("  [instalador] " + buf.trimmed());
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+        emit log(QString("ERROR: el instalador de %1 terminó con código %2. Mirá las líneas [instalador] de arriba y %3/installer.log.")
+                     .arg(name).arg(proc.exitCode()).arg(loadersDir));
+        return false;
+    }
+
+    // 8) La versión que dejó instalada.
+    QString id = readInstallerVersionId(dest);
+    if (id.isEmpty()) id = expectedVersionId(kind, mc, ver);
+    if (!QFile::exists(jsonOf(id))) {
+        emit log("ERROR: el instalador terminó pero no encontré la versión " + id + " en versions/.");
+        return false;
+    }
+    QFile idf(loadersDir + "/" + key + "-" + mc + "-" + ver + ".id");
+    if (idf.open(QIODevice::WriteOnly | QIODevice::Truncate)) idf.write(id.toUtf8());
+    emit log(name + " instalado (" + id + ").");
+    forgeId = id;
+    return true;
+}
+
+bool Worker::launch(const Params &pIn) {
+    Params p = pIn;
     Http http;
+    if (isForgeLike(p.loader)) {
+        QString forgeId;
+        if (!prepareForgeLike(http, p, forgeId)) return false;
+        // A partir de acá se arranca la versión que dejó el instalador (hereda de la de Minecraft), como un perfil vanilla.
+        p.version = forgeId;
+        p.url.clear();
+        p.loader = LoaderVanilla;
+    }
     const QString verDir = root + "/versions/" + p.version;
     const QString libs = root + "/libraries";
     const QString natDir = verDir + "/natives";
@@ -375,7 +543,7 @@ bool Worker::launch(const Params &p) {
     emit log(QString("Esta versión necesita Java %1 o superior.")
                  .arg(j["javaVersion"].toObject()["majorVersion"].toInt(8)));
 
-    if (p.loader >= 1) {
+    if (p.loader == LoaderFabric || p.loader == LoaderQuilt) {
         if (!j.contains("arguments")) { emit log("ERROR: Fabric y Quilt solo soportan Minecraft 1.14 o superior."); return false; }
         QJsonObject fab;
         if (!loadLoader(http, p, jarVerId, fab)) return false;
@@ -666,7 +834,7 @@ bool Worker::launch(const Params &p) {
 }
 
 bool exportMrpack(const QString &root, const QString &inst, const QString &name, const QString &mc, int loader,
-                         const QString &outPath, const ExportOpts &opt, QStringList &report) {
+                         const QString &loaderVer, const QString &outPath, const ExportOpts &opt, QStringList &report) {
     struct Cand { QString rel, abs, sha1, sha512; };
     QList<Cand> cands;
     auto collect = [&](const QString &sub, const QString &ext) {
@@ -731,7 +899,15 @@ bool exportMrpack(const QString &root, const QString &inst, const QString &name,
 
     QJsonObject deps;
     deps["minecraft"] = mc;
-    if (loader >= 1) {
+    if (isForgeLike(loader)) {
+        QString lv = loaderVer;
+        if (lv.isEmpty()) lv = installedLoaderVersion(root, loader, mc);
+        if (lv.isEmpty()) {
+            report << "ERROR: no sé qué versión de " + loaderLabel(loader) + " usa el perfil. Abrilo con Jugar al menos una vez y probá de nuevo.";
+            return false;
+        }
+        deps[loader == LoaderNeoForge ? QStringLiteral("neoforge") : QStringLiteral("forge")] = lv;
+    } else if (loader >= 1) {
         QString lv;
         QFile pf(root + "/versions/" + mc + (loader == 2 ? "/quilt-profile.json" : "/fabric-profile.json"));
         if (pf.open(QIODevice::ReadOnly)) {

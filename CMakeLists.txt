@@ -11,6 +11,9 @@ set(SOURCES
     src/main.cpp
     src/core/Http.cpp
     src/core/Http.h
+    src/core/ForgeLoader.cpp
+    src/core/ForgeLoader.h
+    src/models/Loader.h
     src/core/Worker.cpp
     src/core/Worker.h
     src/core/ZipWriter.cpp

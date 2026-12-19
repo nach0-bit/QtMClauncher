@@ -34,7 +34,7 @@ QString sanitizeForSharing(QString s, const Profile &p) {
 
 void bugReportDialog(QWidget *parent, const QString &root, const Profile &p, const QString &lastJava) {
     const QString java = lastJava.isEmpty() ? p.java : lastJava;
-    static const char *loaders[] = {"Vanilla", "Fabric", "Quilt"};
+    static const char *loaders[] = {"Vanilla", "Fabric", "Quilt", "Forge", "NeoForge"};
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const QString javaInfo = javaVersionOf(java);
     QApplication::restoreOverrideCursor();
@@ -45,7 +45,7 @@ void bugReportDialog(QWidget *parent, const QString &root, const Profile &p, con
     r += "- Launcher: QtMC Launcher 1.0 (Qt " + QString::fromLatin1(qVersion()) + ")\n";
     r += "- SO: " + QSysInfo::prettyProductName() + " / " + QSysInfo::kernelType() + " " + QSysInfo::kernelVersion()
          + " (" + QSysInfo::currentCpuArchitecture() + ")\n";
-    r += "- Minecraft: " + p.version + " (" + loaders[qBound(0, p.loader, 2)] + ")\n";
+    r += "- Minecraft: " + p.version + " (" + loaders[qBound(0, p.loader, 4)] + ")\n";
     r += "- RAM máxima: " + QString::number(p.ramMb) + " MB\n";
     r += "- Java " + QString(lastJava.isEmpty() ? "configurado" : "usado en la última partida") + ": `" + java + "`\n";
     r += "\n```\n" + javaInfo + "\n```\n\n";
