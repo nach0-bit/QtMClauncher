@@ -8,7 +8,7 @@
 static const QString MANIFEST_URL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 static const QString ASSETS_URL   = "https://resources.download.minecraft.net/";
 
-static QString offlineUuid(const QString &name) {
+QString offlineUuid(const QString &name) {
     QByteArray h = QCryptographicHash::hash(("OfflinePlayer:" + name).toUtf8(), QCryptographicHash::Md5);
     h[6] = char((h[6] & 0x0f) | 0x30);
     h[8] = char((h[8] & 0x3f) | 0x80);

@@ -18,6 +18,9 @@ struct Params {
 
 struct ExportOpts { bool config = true, unknown = true, skins = false, servers = false, saves = false; };
 
+// UUID de un jugador offline (32 hex, sin guiones), el mismo que usa el cliente y el servidor en modo no premium.
+QString offlineUuid(const QString &name);
+
 bool exportMrpack(const QString &root, const QString &inst, const QString &name, const QString &mc, int loader,
                   const QString &outPath, const ExportOpts &opt, QStringList &report);
 

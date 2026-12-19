@@ -6,6 +6,8 @@
 #include <QtWidgets>
 #include <memory>
 
+class LocalServerDialog;
+
 QIcon makeAppIcon();
 
 struct WidgetGroup {
@@ -80,6 +82,8 @@ private:
     QCheckBox *darkChk = nullptr;
     QTabWidget *tabs = nullptr;
     QLabel *updStatus = nullptr;
+    LocalServerDialog *serverDlg = nullptr;
+    QPushButton *localServerBtn = nullptr;
     QLabel *playInfo = nullptr;
     qint64 sessionStart = 0;   // inicio de la partida en curso (epoch en segundos), 0 = ninguna
     QString sessionDir;        // carpeta del perfil con el que se está jugando

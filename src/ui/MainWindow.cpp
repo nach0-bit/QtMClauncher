@@ -2,6 +2,7 @@
 #include "mods/ModManager.h"
 #include "mods/Modrinth.h"
 #include "ui/Dialogs.h"
+#include "ui/ServerDialog.h"
 #include "ui/Theme.h"
 #include "utils/BugReport.h"
 #include "utils/FileManager.h"
@@ -139,6 +140,7 @@ void MainWindow::buildUi() {
     shadersBtn = new QPushButton("Shaders");
     lowBtn = new QPushButton("Ajustes para PC modesta");
     serversBtn = new QPushButton("Servidores");
+    localServerBtn = new QPushButton;
     exportBtn = new QPushButton("Exportar .mrpack");
     modsBtn = new QPushButton("Abrir carpeta de mods");
     jarmodsBtn = new QPushButton("Jar mods (Legacy)");
@@ -190,6 +192,7 @@ void MainWindow::buildUi() {
     card(exportBtn, "Exportar perfil\nComo modpack .mrpack");
     card(worldsBtn, "Mundos y backups\nCopias de seguridad de tus mundos");
     card(serversBtn, "Servidores\nPing, jugadores y acceso");
+    card(localServerBtn, "Servidor local\nUn servidor no premium en tu PC");
     card(logsBtn, "Carpeta de logs\nRegistro de cada partida");
 
 
@@ -318,6 +321,7 @@ void MainWindow::buildUi() {
         bugReportDialog(this, worker.root, store.list[store.current], lastJava);
     });
     grid2->addWidget(bugBtn, 1, 1);
+    grid2->addWidget(localServerBtn, 2, 0);
     pgWorlds->addLayout(grid2);
     auto *gSafe = new QGroupBox("Seguridad y copias");
     auto *vSafe = new QVBoxLayout(gSafe);
@@ -686,6 +690,23 @@ void MainWindow::connectContent() {
         serverEdit->setText(addr);
         logLine("Servidor de entrada del perfil: " + addr);
     });
+    QObject::connect(localServerBtn, &QPushButton::clicked, this, [this] {
+        if (!serverDlg) {
+            serverDlg = new LocalServerDialog(this, worker.root, maxRam,
+                [this](const QString &addr) {
+                    serverEdit->setText(addr);
+                    logLine("Servidor de entrada del perfil: " + addr);
+                },
+                [this](bool on, int port) {
+                    localServerBtn->setText(on ? QString("Servidor local\nEn marcha (puerto %1)").arg(port)
+                                               : QString("Servidor local\nUn servidor no premium en tu PC"));
+                });
+        }
+        serverDlg->refresh(versions, ver->currentText(), user->text().trimmed());
+        serverDlg->show();
+        serverDlg->raise();
+        serverDlg->activateWindow();
+    });
     QObject::connect(lowBtn, &QPushButton::clicked, [this] {
         if (QMessageBox::question(this, "Ajustes para PC modesta",
                 "Se va a editar el options.txt de este perfil:\n\n"
@@ -760,7 +781,7 @@ void MainWindow::connectPlay() {
         t->start();
     });
 
-    QObject::connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { recordSession(); storeCurrent(); });
+    QObject::connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { recordSession(); if (serverDlg) serverDlg->shutdown(); storeCurrent(); });
 }
 
 QWidget *MainWindow::buildAppearancePage() {
