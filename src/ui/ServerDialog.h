@@ -35,6 +35,7 @@ private:
     QString defaultUser, lineBuf;
     bool busy = false, stopping = false, loadingCfg = false, portBusy = false;
     int runningPort = 0;
+    bool runningLan = false;
 
     QString serverDir(const QString &ver) const;
     QString cfgPath() const;
@@ -50,4 +51,5 @@ private:
     void onFinished(int code);
     void updateUi();
     void say(const QString &s);
+    QString lanAddress() const;
 };

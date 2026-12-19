@@ -3,6 +3,7 @@
 #include "core/Worker.h"
 #include "utils/FileManager.h"
 #include "utils/JavaFinder.h"
+#include <QtNetwork>
 #include <memory>
 
 static QString dashedUuid(const QString &u) {
@@ -97,7 +98,9 @@ LocalServerDialog::LocalServerDialog(QWidget *parent, const QString &root, int m
     lay->addLayout(row);
 
     QObject::connect(verBox, &QComboBox::currentIndexChanged, this, [this](int) { if (!loadingCfg) loadCfg(); });
-    QObject::connect(lanChk, &QCheckBox::toggled, this, [this](bool on) { lanNote->setVisible(on); });
+    QObject::connect(lanChk, &QCheckBox::toggled, this, [this](bool on) { lanNote->setVisible(on); if (!loadingCfg) saveCfg(); });
+    QObject::connect(ramBox, &QSpinBox::valueChanged, this, [this](int) { if (!loadingCfg) saveCfg(); });
+    QObject::connect(portBox, &QSpinBox::valueChanged, this, [this](int) { if (!loadingCfg) saveCfg(); });
     QObject::connect(startBtn, &QPushButton::clicked, this, [this] {
         if (isRunning()) stopServer(); else startFlow();
     });
@@ -138,10 +141,24 @@ QString LocalServerDialog::cfgPath() const { return serverDir(verBox->currentTex
 
 void LocalServerDialog::say(const QString &s) { status->setText(s); }
 
+// Primera IPv4 privada de la PC (192.168.x.x, 10.x.x.x o 172.16-31.x.x), la que se usa desde otros aparatos del wifi.
+QString LocalServerDialog::lanAddress() const {
+    QString fallback;
+    for (const QHostAddress &a : QNetworkInterface::allAddresses()) {
+        if (a.protocol() != QAbstractSocket::IPv4Protocol || a.isLoopback()) continue;
+        const quint32 v = a.toIPv4Address();
+        const bool priv = (v >> 24) == 10 || (v >> 16) == 0xC0A8 || ((v >> 20) == 0xAC1);
+        if (priv) return a.toString();
+        if (fallback.isEmpty() && (v >> 16) != 0xA9FE) fallback = a.toString();   // 169.254.x.x no sirve
+    }
+    return fallback;
+}
+
 void LocalServerDialog::refresh(const QJsonArray &versions, const QString &wanted, const QString &userName) {
     defaultUser = userName;
     if (isRunning() || busy) return;   // no tocar la lista con el servidor en marcha
-    const QString keep = verBox->currentText().isEmpty() ? wanted : verBox->currentText();
+    const QString before = verBox->currentText();
+    const QString keep = before.isEmpty() ? wanted : before;
     loadingCfg = true;
     verBox->clear();
     urlOf.clear();
@@ -167,11 +184,13 @@ void LocalServerDialog::refresh(const QJsonArray &versions, const QString &wante
     if (idx < 0) idx = verBox->findText(wanted);
     verBox->setCurrentIndex(idx >= 0 ? idx : 0);
     loadingCfg = false;
-    loadCfg();
+    if (verBox->currentText() != before) loadCfg();   // misma versión: se deja lo que ya está en pantalla
 }
 
 void LocalServerDialog::loadCfg() {
     if (verBox->currentText().isEmpty()) return;
+    const bool prevLoading = loadingCfg;
+    loadingCfg = true;
     QJsonObject o;
     QFile f(cfgPath());
     if (f.open(QIODevice::ReadOnly)) o = QJsonDocument::fromJson(f.readAll()).object();
@@ -186,6 +205,7 @@ void LocalServerDialog::loadCfg() {
         if (rx.match(defaultUser).hasMatch()) names << defaultUser;
     }
     wlEdit->setPlainText(names.join('\n'));
+    loadingCfg = prevLoading;
 }
 
 void LocalServerDialog::saveCfg() {
@@ -340,6 +360,7 @@ void LocalServerDialog::launchProcess(const QString &java, const QString &dir) {
     stopping = false;
     lineBuf.clear();
     runningPort = portBox->value();
+    runningLan = lanChk->isChecked();
     const int ram = ramBox->value();
     QProcess *p = new QProcess(this);
     proc = p;
@@ -355,7 +376,8 @@ void LocalServerDialog::launchProcess(const QString &java, const QString &dir) {
         console->appendPlainText("ERROR: no se pudo ejecutar Java (" + p->program() + ").");
         onFinished(-1);
     });
-    console->appendPlainText("--- Iniciando el servidor en el puerto " + QString::number(runningPort) + " ---");
+    console->appendPlainText("--- Iniciando el servidor en el puerto " + QString::number(runningPort)
+                             + (runningLan ? " (accesible desde la red local) ---" : " (solo esta PC) ---"));
     p->start(java, {"-Xms" + QString::number(qMin(512, ram)) + "M", "-Xmx" + QString::number(ram) + "M", "-jar", "server.jar", "nogui"});
     say("Servidor iniciando... (la primera vez genera el mundo y tarda un rato)");
     if (stateChanged) stateChanged(true, runningPort);
@@ -371,7 +393,16 @@ void LocalServerDialog::onOutput(const QString &text) {
         lineBuf.remove(0, nl + 1);
         console->appendPlainText(line);
         if (line.contains("Done (") && line.contains("For help")) {
-            say("Servidor listo en 127.0.0.1:" + QString::number(runningPort) + ". Tocá \"Entrar con mi perfil\" y después Jugar.");
+            const QString port = QString::number(runningPort);
+            QString msg = "Servidor listo en 127.0.0.1:" + port + " (esta PC).";
+            if (runningLan) {
+                const QString ip = lanAddress();
+                msg += ip.isEmpty() ? QString(" Red local activada.")
+                                    : " Desde otros aparatos del wifi: " + ip + ":" + port + ".";
+            } else {
+                msg += " Red local desactivada: otros aparatos no pueden entrar.";
+            }
+            say(msg + " Para jugar acá tocá \"Entrar con mi perfil\" y después Jugar.");
         }
         if (line.contains("FAILED TO BIND") || line.contains("Address already in use")) portBusy = true;
     }
