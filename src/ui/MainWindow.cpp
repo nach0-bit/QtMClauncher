@@ -66,6 +66,24 @@ MainWindow::MainWindow(QSettings &cfg, Worker &worker, Store &store)
     QTimer::singleShot(4000, this, [this] { checkLauncherUpdate(false); });
 }
 
+static QString formatPlayTime(qint64 s) {
+    if (s <= 0) return QStringLiteral("0 min");
+    if (s < 60) return QStringLiteral("menos de 1 min");
+    const qint64 m = s / 60, h = m / 60;
+    if (h == 0) return QString("%1 min").arg(m);
+    return QString("%1 h %2 min").arg(h).arg(m % 60);
+}
+
+static QString formatLastPlayed(qint64 ts) {
+    if (ts <= 0) return QStringLiteral("nunca");
+    const QDateTime dt = QDateTime::fromSecsSinceEpoch(ts);
+    const qint64 days = dt.date().daysTo(QDate::currentDate());
+    const QString hm = dt.time().toString("HH:mm");
+    if (days == 0) return "hoy " + hm;
+    if (days == 1) return "ayer " + hm;
+    return dt.toString("dd/MM/yyyy") + " " + hm;
+}
+
 void MainWindow::buildUi() {
     setWindowTitle("QtMC Launcher");
     resize(1060, 700);
@@ -211,6 +229,10 @@ void MainWindow::buildUi() {
     cl->addWidget(loader);
     formBox.ws << sideCfg;
     sl->addWidget(sideCfg);
+    playInfo = new QLabel;
+    playInfo->setObjectName("muted");
+    playInfo->setWordWrap(true);
+    sl->addWidget(playInfo);
     sl->addStretch(1);
     sl->addWidget(darkChk);
     sl->addSpacing(4);
@@ -311,6 +333,7 @@ void MainWindow::buildUi() {
     ll->setContentsMargins(4, 14, 4, 4);
     ll->addWidget(logBox, 1);
     tabs->addTab(logPage, "Registro");
+    QObject::connect(logBox->uploadButton(), &QPushButton::clicked, this, [this] { uploadLogToMclogs(); });
 
     auto *rootLay = new QHBoxLayout(this);
     rootLay->setContentsMargins(0, 0, 0, 0);
@@ -344,6 +367,11 @@ void MainWindow::connectWorker() {
     QObject::connect(&worker, &Worker::progress, bar, [this](int a, int b) { bar->setMaximum(b); bar->setValue(a); });
     QObject::connect(&worker, &Worker::notice, this, [this](const QString &title, const QString &text) { notifier->show(title, text); });
     QObject::connect(&worker, &Worker::javaResolved, this, [this](const QString &j) { lastJava = j; });
+    QObject::connect(&worker, &Worker::gameStarted, this, [this] {
+        sessionStart = QDateTime::currentSecsSinceEpoch();
+        sessionDir = store.list[store.current].dir;
+    });
+    QObject::connect(&worker, &Worker::gameStopped, this, [this] { recordSession(); });
     QObject::connect(snap, &QCheckBox::toggled, this, [this] { fillVersions(); });
     QObject::connect(ver, &QComboBox::activated, [this](int) { wanted = ver->currentText(); });
     QObject::connect(&worker, &Worker::manifestReady, this, [this](QByteArray d) {
@@ -404,6 +432,7 @@ void MainWindow::loadProfile(int idx) {
         wanted = p.version;
         fillVersions();
         ensureVisible();
+        updatePlayInfo();
 }
 
 void MainWindow::storeCurrent() {
@@ -451,6 +480,8 @@ void MainWindow::connectProfiles() {
         Profile np = store.list[store.current];
         np.name = name;
         np.dir = store.uniqueDir(name);
+        np.playSeconds = 0;
+        np.lastPlayed = 0;
         store.list << np;
         store.current = int(store.list.size()) - 1;
         store.save();
@@ -477,6 +508,8 @@ void MainWindow::connectProfiles() {
         Profile np = store.list[store.current];
         np.name = name;
         np.dir = store.uniqueDir(name);
+        np.playSeconds = 0;
+        np.lastPlayed = 0;
         const QString src = store.dirOf(store.list[store.current]);
         const QString dst = store.root + "/" + np.dir;
         formBox.setEnabled(false);
@@ -553,6 +586,8 @@ void MainWindow::connectContent() {
         QString n = name;
         for (int i = 2; store.nameTaken(n); ++i) n = name + " (" + QString::number(i) + ")";
         np.name = n;
+        np.playSeconds = 0;
+        np.lastPlayed = 0;
         np.version = mc;
         np.loader = ld;
         np.dir = pendingDir;
@@ -725,7 +760,7 @@ void MainWindow::connectPlay() {
         t->start();
     });
 
-    QObject::connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { storeCurrent(); });
+    QObject::connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { recordSession(); storeCurrent(); });
 }
 
 QWidget *MainWindow::buildAppearancePage() {
@@ -981,6 +1016,88 @@ void MainWindow::checkUpdatesInBackground() {
         const QString msg = QString("Hay %1 actualización(es) de mods en '%2'.").arg(*count).arg(p.name);
         logLine(msg + " Aplicalas desde Contenido > Gestionar mods.");
         notifier->show("Actualizaciones de mods", msg);
+    });
+    QObject::connect(t, &QThread::finished, t, &QObject::deleteLater);
+    t->start();
+}
+
+void MainWindow::updatePlayInfo() {
+    if (!playInfo || store.list.isEmpty()) return;
+    const Profile &p = store.list[store.current];
+    playInfo->setText(p.playSeconds <= 0 && p.lastPlayed <= 0
+        ? QString("Sin partidas todavía.")
+        : "Jugado: " + formatPlayTime(p.playSeconds) + "\nÚltima partida: " + formatLastPlayed(p.lastPlayed));
+}
+
+// Suma la partida en curso (si hay una) al perfil con el que se jugó. Se puede llamar más de una vez: no cuenta doble.
+void MainWindow::recordSession() {
+    if (sessionStart <= 0) return;
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    const qint64 secs = qMax<qint64>(0, now - sessionStart);
+    sessionStart = 0;
+    for (Profile &p : store.list) {
+        if (p.dir != sessionDir) continue;
+        p.playSeconds += secs;
+        p.lastPlayed = now;
+    }
+    store.save();
+    updatePlayInfo();
+    if (secs >= 60) logLine("Partida terminada: " + formatPlayTime(secs) + " de juego.");
+}
+
+void MainWindow::uploadLogToMclogs() {
+    if (uploadingLog) return;
+    QString text = logBox->plainText();
+    if (text.trimmed().isEmpty()) {
+        QMessageBox::information(this, "Subir a mclo.gs", "El registro está vacío.");
+        return;
+    }
+    const int nLines = int(text.count('\n')) + 1;
+    if (QMessageBox::question(this, "Subir a mclo.gs",
+            QString("Se van a subir %1 líneas del registro a mclo.gs, un sitio público de terceros: "
+                    "cualquiera que tenga el link puede leerlo.\n\n"
+                    "Antes de subir se ocultan tu carpeta personal, tus nombres de jugador, los servidores y las IPs, "
+                    "pero el log puede tener otros datos. Revisalo si tenés dudas.\n\n¿Subir?").arg(nLines),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+        return;
+
+    for (const Profile &p : store.list) text = sanitizeForSharing(text, p);
+    const int maxBytes = 8 * 1024 * 1024;   // mclo.gs acepta hasta 10 MiB y 25k líneas; si se pasa, lo acorta él
+    if (text.toUtf8().size() > maxBytes) text = text.right(maxBytes / 4);
+
+    struct Result { bool ok = false; QString url, error; };
+    auto res = std::make_shared<Result>();
+    uploadingLog = true;
+    logBox->uploadButton()->setEnabled(false);
+    logBox->uploadButton()->setText("Subiendo...");
+    QThread *t = QThread::create([res, text] {
+        Http http;
+        QJsonObject body;
+        body["content"] = text;
+        QByteArray resp;
+        if (!http.post("https://api.mclo.gs/1/log", QJsonDocument(body).toJson(QJsonDocument::Compact), resp)) {
+            res->error = "No pude subir el log (¿sin conexión, o mclo.gs lo rechazó?).";
+            return;
+        }
+        const QJsonObject o = QJsonDocument::fromJson(resp).object();
+        if (!o["success"].toBool()) { res->error = "mclo.gs respondió con un error: " + o["error"].toString(QStringLiteral("sin detalle")); return; }
+        const QString url = o["url"].toString();
+        if (!url.startsWith("https://mclo.gs/") || url.contains(' ')) { res->error = "mclo.gs devolvió una respuesta inesperada."; return; }
+        res->url = url;
+        res->ok = true;
+    });
+    QObject::connect(t, &QThread::finished, this, [this, res] {
+        uploadingLog = false;
+        logBox->uploadButton()->setEnabled(true);
+        logBox->uploadButton()->setText("Subir a mclo.gs");
+        if (!res->ok) { logLine(res->error); QMessageBox::warning(this, "Subir a mclo.gs", res->error); return; }
+        QGuiApplication::clipboard()->setText(res->url);
+        logLine("Log subido: " + res->url + " (link copiado al portapapeles)");
+        QMessageBox box(QMessageBox::Information, "Log subido",
+                        "Listo: " + res->url + "\n\nEl link ya está copiado al portapapeles.", QMessageBox::Ok, this);
+        auto *openBtn = box.addButton("Abrir en el navegador", QMessageBox::ActionRole);
+        box.exec();
+        if (box.clickedButton() == openBtn) QDesktopServices::openUrl(QUrl(res->url));
     });
     QObject::connect(t, &QThread::finished, t, &QObject::deleteLater);
     t->start();

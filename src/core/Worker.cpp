@@ -636,6 +636,7 @@ bool Worker::launch(const Params &p) {
     if (!proc.waitForStarted(5000)) {
         emit log("ERROR: no se pudo ejecutar '" + prog + "'. Revisá la ruta de Java o el comando previo."); return false;
     }
+    emit gameStarted();
     QString output;
     auto grab = [&] {
         const QString chunk = QString::fromUtf8(proc.readAll());
@@ -654,6 +655,7 @@ bool Worker::launch(const Params &p) {
         if (proc.waitForReadyRead(300)) grab();
     }
     grab();
+    emit gameStopped();
     const int code = proc.exitCode();
     emit log(QString("Minecraft cerró (código %1).").arg(code));
     if (code != 0 && !stopFlag) {

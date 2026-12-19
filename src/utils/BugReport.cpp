@@ -19,13 +19,13 @@ static QString lastLog(const QString &root, int maxLines) {
     return lines.join('\n').right(45000);
 }
 
-static QString sanitize(QString s, const Profile &p) {
+QString sanitizeForSharing(QString s, const Profile &p) {
     const QString home = QDir::homePath();
     if (home.size() > 1) {
         s.replace(home, "~");
         s.replace(QDir::toNativeSeparators(home), "~");
     }
-    if (p.user.size() >= 3)
+    if (p.user.size() >= 3 && p.user != "Player")   // "Player" es el nombre por defecto, no es un dato personal
         s.replace(QRegularExpression("(?<![A-Za-z0-9_])" + QRegularExpression::escape(p.user) + "(?![A-Za-z0-9_])"), "<jugador>");
     if (!p.server.isEmpty()) s.replace(p.server, "<servidor>");
     s.replace(QRegularExpression("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b"), "<ip>");
@@ -50,7 +50,7 @@ void bugReportDialog(QWidget *parent, const QString &root, const Profile &p, con
     r += "- Java " + QString(lastJava.isEmpty() ? "configurado" : "usado en la última partida") + ": `" + java + "`\n";
     r += "\n```\n" + javaInfo + "\n```\n\n";
     r += "### Últimas líneas del log\n\n````text\n" + lastLog(root, 150) + "\n````\n";
-    r = sanitize(r, p);
+    r = sanitizeForSharing(r, p);
 
     QDialog dlg(parent);
     dlg.setWindowTitle("Reportar un problema");

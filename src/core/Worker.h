@@ -39,6 +39,8 @@ signals:
     void packDone(bool, QString, QString, int);
     void notice(QString title, QString text);
     void javaResolved(QString);
+    void gameStarted();   // el proceso de Minecraft arrancó
+    void gameStopped();   // el proceso de Minecraft terminó
 
 private:
     std::atomic<bool> stopFlag{false};
