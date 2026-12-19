@@ -23,16 +23,33 @@ Launcher nativo para Minecraft escrito en **C++ y Qt6**, diseñado desde cero pa
 Abre una terminal y ejecuta el siguiente comando. El instalador detectará tu distribución (`Fedora`, `Arch`, `Debian/Ubuntu` o `openSUSE`), instalará las dependencias necesarias, compilará el launcher optimizado para tu CPU y creará el acceso directo en el menú de aplicaciones:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nach0-bit/QtMClauncher/refs/heads/main/Install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/nach0-bit/QtMClauncher/refs/heads/stable/Install.sh | bash
+```
+
+### Canales: stable y nightly
+
+El proyecto tiene dos ramas, y cada una es un canal de actualización:
+
+| Canal | Rama | Para qué |
+|-------|------|----------|
+| **stable** | `stable` | Versión probada. Es la que instala el comando de arriba. |
+| **nightly** | `nightly` | Cambios nuevos antes de que se prueben a fondo. Puede fallar. |
+
+Para instalar nightly:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nach0-bit/QtMClauncher/refs/heads/nightly/Install.sh | bash -s -- --branch nightly
 ```
 
 ### Actualizar o desinstalar
 
-* **Para actualizar** a la última versión, vuelve a ejecutar el mismo comando de instalación.
+* **Desde el launcher:** en la pestaña *Apariencia > Actualizaciones del launcher* elegís el canal (Stable o Nightly). Al abrirlo avisa si hay una versión nueva en tu canal, y el botón *Actualizar ahora* abre una terminal y corre el instalador.
+* **A mano:** volvé a ejecutar el comando de instalación del canal que quieras.
+* **Compilación manual:** si compilás vos mismo sin `Install.sh`, el launcher no sabe de qué commit salió y no avisa de actualizaciones.
 * **Para desinstalar** (conservando tus mundos y perfiles en `~/.local/share/qtmclauncher`):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nach0-bit/QtMClauncher/refs/heads/main/Install.sh | bash -s -- --remove
+curl -fsSL https://raw.githubusercontent.com/nach0-bit/QtMClauncher/refs/heads/stable/Install.sh | bash -s -- --remove
 ```
 
 ---
@@ -43,9 +60,9 @@ Si prefieres clonar y compilar el código por tu cuenta:
 
 ```bash
 git clone https://github.com/nach0-bit/QtMClauncher
-cd QtMClaucher
+cd QtMClauncher
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-O3 -march=native"
-cmake --build build -j\$(nproc)
+cmake --build build -j"$(nproc)"
 ./build/qtmclauncher
 ```
 

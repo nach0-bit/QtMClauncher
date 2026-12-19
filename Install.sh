@@ -6,7 +6,29 @@ DEST="$HOME/.local/opt/qtmclauncher"
 BIN_LINK="$HOME/.local/bin/qtmclauncher"
 DESK="$HOME/.local/share/applications/qtmclauncher.desktop"
 
-if [ "${1:-}" = "--remove" ]; then
+BRANCH="stable"
+REMOVE=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --remove) REMOVE=1 ;;
+        --branch) shift; BRANCH="${1:-}" ;;
+        --branch=*) BRANCH="${1#--branch=}" ;;
+        -h|--help)
+            echo "Uso: Install.sh [--branch stable|nightly] [--remove]"
+            echo "  --branch   canal a instalar (por defecto: stable)"
+            echo "  --remove   desinstala el launcher (no toca tus mundos ni perfiles)"
+            exit 0 ;;
+        *) echo "Opción desconocida: $1 (probá --help)"; exit 1 ;;
+    esac
+    shift
+done
+
+case "$BRANCH" in
+    stable|nightly) ;;
+    *) echo "Canal inválido: '$BRANCH'. Usá stable o nightly."; exit 1 ;;
+esac
+
+if [ "$REMOVE" -eq 1 ]; then
     rm -rf "$DEST" "$BIN_LINK" "$DESK"
     update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
     echo "Desinstalado. (Tus mundos y perfiles en ~/.local/share/qtmclauncher no se tocaron.)"
@@ -41,12 +63,13 @@ else
     exit 1
 fi
 
-log "Descargando código fuente..."
-git clone --depth 1 "$REPO_URL" "$TMP_DIR/repo"
+log "Descargando código fuente (canal $BRANCH)..."
+git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$TMP_DIR/repo" || { echo "No pude clonar la rama '$BRANCH'. ¿Existe en el repo?"; exit 1; }
 cd "$TMP_DIR/repo"
+COMMIT="$(git rev-parse HEAD)"
 
 log "Compilando optimizado para tu CPU (-O3 -march=native)..."
-cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-O3 -march=native"
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-O3 -march=native" -DQTMC_COMMIT="$COMMIT" -DQTMC_CHANNEL="$BRANCH"
 cmake --build build -j"$(nproc)"
 
 log "Instalando en $DEST..."
@@ -67,4 +90,4 @@ Terminal=false
 DESKTOP
 
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
-log "¡Listo! Abrilo desde el menú de aplicaciones o ejecutando 'qtmclauncher'."
+log "¡Listo! Canal $BRANCH, commit ${COMMIT:0:7}. Abrilo desde el menú de aplicaciones o ejecutando 'qtmclauncher'."
