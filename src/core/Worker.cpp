@@ -65,6 +65,8 @@ static QStringList diagnose(const QString &out) {
         if (seen.isEmpty())
             r << "- Hay mods incompatibles entre sí o con dependencias faltantes. Mirá las líneas de 'Dependencias no satisfechas' en el log.";
     }
+    if (has("ResolutionException") && has("export package"))
+        r << "- Dos módulos de Java exportan el mismo paquete: suele ser un mod repetido (o dos versiones del mismo mod/librería) en la carpeta de mods, o un jar de Minecraft de más en el module path de Forge. Revisá 'Gestionar mods'.";
     if (has("Duplicate mod") || has("duplicate mod") || has("Duplicate ID"))
         r << "- Hay un mod duplicado (dos .jar del mismo mod). Dejá solo uno en la carpeta de mods.";
     if (has("Mixin apply failed") || has("InvalidInjectionException") || has("MixinTransformerError") || has("Mixin transformation"))
@@ -689,7 +691,9 @@ bool Worker::launch(const Params &pIn) {
 
     const QString cp = cpList.join(QDir::listSeparator());
     QMap<QString, QString> vars = {
-        {"auth_player_name", p.user}, {"version_name", p.version},
+        // ${version_name} es la versión de la que sale el client.jar (la de Minecraft en Forge/NeoForge/Fabric), no el id del
+        // perfil: el -DignoreList de Forge termina en "${version_name}.jar" y así deja afuera al jar vanilla del module path.
+        {"auth_player_name", p.user}, {"version_name", jarVerId},
         {"game_directory", gameDir}, {"assets_root", root + "/assets"},
         {"game_assets", root + "/assets/virtual/" + aid}, {"assets_index_name", aid},
         {"auth_uuid", offlineUuid(p.user)}, {"auth_access_token", "0"}, {"auth_session", "0"},
