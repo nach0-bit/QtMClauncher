@@ -33,6 +33,7 @@ jobs:
 
       - name: Empaquetar binario portable
         run: |
+          mkdir -p dist
           chmod +x packaging/bundle-linux.sh
           packaging/bundle-linux.sh build/qtmclauncher dist
 
@@ -45,7 +46,7 @@ jobs:
       - name: Actualizar tag rolling al último commit
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@https://github.com"
           git tag -f "bin-${{ github.ref_name }}"
           git push -f origin "bin-${{ github.ref_name }}"
 
