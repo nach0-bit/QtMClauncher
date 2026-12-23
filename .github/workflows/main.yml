@@ -1,0 +1,60 @@
+name: Compilar Binario Portable
+
+on:
+  push:
+    branches:
+      - stable
+      - nightly
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Instalar dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake qt6-base-dev qt6-base-dev-tools libgl1-mesa-dev libxkbcommon-dev patchelf
+
+      - name: Compilar con CMake
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS="-O3 -march=x86-64" \
+            -DQTMC_COMMIT="${{ github.sha }}" \
+            -DQTMC_CHANNEL="${{ github.ref_name }}"
+          cmake --build build -j"$(nproc)"
+
+      - name: Empaquetar binario portable
+        run: |
+          chmod +x packaging/bundle-linux.sh
+          packaging/bundle-linux.sh build/qtmclauncher dist
+
+      - name: Probar paquete
+        run: |
+          mkdir -p test-extract
+          tar -xzf dist/qtmclauncher-linux-x86_64.tar.gz -C test-extract --strip-components=1
+          env -i PATH=/usr/bin:/bin HOME="$PWD/test-extract" ./test-extract/qtmclauncher --version
+
+      - name: Actualizar tag rolling al último commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f "bin-${{ github.ref_name }}"
+          git push -f origin "bin-${{ github.ref_name }}"
+
+      - name: Publicar binario en Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: bin-${{ github.ref_name }}
+          name: Binario portable (${{ github.ref_name }})
+          prerelease: ${{ github.ref_name == 'nightly' }}
+          files: |
+            dist/qtmclauncher-linux-x86_64.tar.gz
+            dist/qtmclauncher-linux-x86_64.tar.gz.sha256
