@@ -98,10 +98,10 @@ while IFS= read -r -d '' so; do add_deps "$so"; done < <(find "$STAGE/plugins" -
 patchelf --set-rpath '$ORIGIN/lib' "$STAGE/$NAME"
 for f in "$STAGE"/lib/*.so*; do
     [ -L "$f" ] && continue
-    [ -z "$(patchelf --print-rpath "$f" 2>/dev/null)" ] && patchelf --set-rpath '$ORIGIN' "$f"
+    patchelf --set-rpath '$ORIGIN' "$f"
 done
 while IFS= read -r -d '' so; do
-    [ -z "$(patchelf --print-rpath "$so" 2>/dev/null)" ] && patchelf --set-rpath '$ORIGIN/../../lib' "$so"
+    patchelf --set-rpath '$ORIGIN/../../lib' "$so"
 done < <(find "$STAGE/plugins" -name '*.so' -print0)
 
 # Qt busca qt.conf junto al ejecutable: así encuentra sus plugins sin variables de entorno
