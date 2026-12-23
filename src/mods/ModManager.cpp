@@ -1,5 +1,6 @@
 #include "mods/ModManager.h"
 #include "utils/FileManager.h"
+#include "models/Loader.h"
 
 QStringList checkMods(const QString &modsDir) {
     struct M { QString file, id; QStringList provides; QJsonObject depends; };
@@ -59,7 +60,7 @@ bool findModUpdates(Http &http, const QString &modsDir, const QString &version, 
     QJsonObject body;
     body["hashes"] = hashes;
     body["algorithm"] = "sha1";
-    body["loaders"] = QJsonArray::fromStringList(loader == 2 ? QStringList{"quilt", "fabric"} : QStringList{"fabric"});
+    body["loaders"] = QJsonArray::fromStringList(modrinthLoaders(loader));
     body["game_versions"] = QJsonArray::fromStringList(QStringList{version});
     QByteArray resp;
     if (!http.post("https://api.modrinth.com/v2/version_files/update", QJsonDocument(body).toJson(QJsonDocument::Compact), resp))

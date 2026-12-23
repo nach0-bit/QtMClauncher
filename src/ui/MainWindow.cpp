@@ -2,6 +2,8 @@
 #include "mods/ModManager.h"
 #include "mods/Modrinth.h"
 #include "ui/Dialogs.h"
+#include "ui/ServerDialog.h"
+#include "models/Loader.h"
 #include "ui/Theme.h"
 #include "utils/BugReport.h"
 #include "utils/FileManager.h"
@@ -66,6 +68,24 @@ MainWindow::MainWindow(QSettings &cfg, Worker &worker, Store &store)
     QTimer::singleShot(4000, this, [this] { checkLauncherUpdate(false); });
 }
 
+static QString formatPlayTime(qint64 s) {
+    if (s <= 0) return QStringLiteral("0 min");
+    if (s < 60) return QStringLiteral("menos de 1 min");
+    const qint64 m = s / 60, h = m / 60;
+    if (h == 0) return QString("%1 min").arg(m);
+    return QString("%1 h %2 min").arg(h).arg(m % 60);
+}
+
+static QString formatLastPlayed(qint64 ts) {
+    if (ts <= 0) return QStringLiteral("nunca");
+    const QDateTime dt = QDateTime::fromSecsSinceEpoch(ts);
+    const qint64 days = dt.date().daysTo(QDate::currentDate());
+    const QString hm = dt.time().toString("HH:mm");
+    if (days == 0) return "hoy " + hm;
+    if (days == 1) return "ayer " + hm;
+    return dt.toString("dd/MM/yyyy") + " " + hm;
+}
+
 void MainWindow::buildUi() {
     setWindowTitle("QtMC Launcher");
     resize(1060, 700);
@@ -80,7 +100,11 @@ void MainWindow::buildUi() {
     ver = new QComboBox;
     snap = new QCheckBox("Mostrar snapshots / betas / alphas");
     loader = new QComboBox;
-    loader->addItems({"Vanilla", "Fabric", "Quilt"});
+    loader->addItems({"Vanilla", "Fabric", "Quilt", "Forge", "NeoForge"});
+    loaderVer = new QLineEdit;
+    loaderVer->setPlaceholderText("Versión (vacío = automática)");
+    loaderVer->setToolTip("Forge/NeoForge: la versión exacta a usar, por ejemplo 47.2.0. Vacío = la recomendada; queda fijada la primera vez que se instala.");
+    loaderVer->setVisible(false);
     ram = new QSlider(Qt::Horizontal);
     maxRam = std::max(1024, totalRamMb());
     ram->setRange(512, maxRam);
@@ -121,6 +145,7 @@ void MainWindow::buildUi() {
     shadersBtn = new QPushButton("Shaders");
     lowBtn = new QPushButton("Ajustes para PC modesta");
     serversBtn = new QPushButton("Servidores");
+    localServerBtn = new QPushButton;
     exportBtn = new QPushButton("Exportar .mrpack");
     modsBtn = new QPushButton("Abrir carpeta de mods");
     jarmodsBtn = new QPushButton("Jar mods (Legacy)");
@@ -172,6 +197,7 @@ void MainWindow::buildUi() {
     card(exportBtn, "Exportar perfil\nComo modpack .mrpack");
     card(worldsBtn, "Mundos y backups\nCopias de seguridad de tus mundos");
     card(serversBtn, "Servidores\nPing, jugadores y acceso");
+    card(localServerBtn, "Servidor local\nUn servidor no premium en tu PC");
     card(logsBtn, "Carpeta de logs\nRegistro de cada partida");
 
 
@@ -209,8 +235,17 @@ void MainWindow::buildUi() {
     cl->addWidget(snap);
     cl->addWidget(section("LOADER"));
     cl->addWidget(loader);
+    cl->addWidget(loaderVer);
+    QObject::connect(loader, &QComboBox::currentIndexChanged, this, [this](int i) {
+        loaderVer->setVisible(isForgeLike(i));
+        loaderVer->clear();   // la versión de un loader no sirve para otro
+    });
     formBox.ws << sideCfg;
     sl->addWidget(sideCfg);
+    playInfo = new QLabel;
+    playInfo->setObjectName("muted");
+    playInfo->setWordWrap(true);
+    sl->addWidget(playInfo);
     sl->addStretch(1);
     sl->addWidget(darkChk);
     sl->addSpacing(4);
@@ -296,6 +331,7 @@ void MainWindow::buildUi() {
         bugReportDialog(this, worker.root, store.list[store.current], lastJava);
     });
     grid2->addWidget(bugBtn, 1, 1);
+    grid2->addWidget(localServerBtn, 2, 0);
     pgWorlds->addLayout(grid2);
     auto *gSafe = new QGroupBox("Seguridad y copias");
     auto *vSafe = new QVBoxLayout(gSafe);
@@ -311,6 +347,7 @@ void MainWindow::buildUi() {
     ll->setContentsMargins(4, 14, 4, 4);
     ll->addWidget(logBox, 1);
     tabs->addTab(logPage, "Registro");
+    QObject::connect(logBox->uploadButton(), &QPushButton::clicked, this, [this] { uploadLogToMclogs(); });
 
     auto *rootLay = new QHBoxLayout(this);
     rootLay->setContentsMargins(0, 0, 0, 0);
@@ -344,6 +381,18 @@ void MainWindow::connectWorker() {
     QObject::connect(&worker, &Worker::progress, bar, [this](int a, int b) { bar->setMaximum(b); bar->setValue(a); });
     QObject::connect(&worker, &Worker::notice, this, [this](const QString &title, const QString &text) { notifier->show(title, text); });
     QObject::connect(&worker, &Worker::javaResolved, this, [this](const QString &j) { lastJava = j; });
+    QObject::connect(&worker, &Worker::gameStarted, this, [this] {
+        sessionStart = QDateTime::currentSecsSinceEpoch();
+        sessionDir = store.list[store.current].dir;
+    });
+    QObject::connect(&worker, &Worker::gameStopped, this, [this] { recordSession(); });
+    QObject::connect(&worker, &Worker::loaderResolved, this, [this](const QString &v) {
+        // La primera vez queda fijada la versión elegida, para que una versión nueva de Forge no cambie el perfil sola.
+        if (!isForgeLike(loader->currentIndex()) || !loaderVer->text().trimmed().isEmpty()) return;
+        loaderVer->setText(v);
+        storeCurrent();
+        store.save();
+    });
     QObject::connect(snap, &QCheckBox::toggled, this, [this] { fillVersions(); });
     QObject::connect(ver, &QComboBox::activated, [this](int) { wanted = ver->currentText(); });
     QObject::connect(&worker, &Worker::manifestReady, this, [this](QByteArray d) {
@@ -388,6 +437,8 @@ void MainWindow::loadProfile(int idx) {
         const Profile p = store.list[idx];
         user->setText(p.user);
         loader->setCurrentIndex(p.loader);
+        loaderVer->setText(p.loaderVersion);
+        loaderVer->setVisible(isForgeLike(p.loader));
         ram->setValue(std::min(p.ramMb, maxRam));
         updRam();
         autoJava->setChecked(p.autoJava);
@@ -404,6 +455,7 @@ void MainWindow::loadProfile(int idx) {
         wanted = p.version;
         fillVersions();
         ensureVisible();
+        updatePlayInfo();
 }
 
 void MainWindow::storeCurrent() {
@@ -412,6 +464,7 @@ void MainWindow::storeCurrent() {
         p.user = user->text().trimmed();
         if (!ver->currentText().isEmpty()) p.version = ver->currentText();
         p.loader = loader->currentIndex();
+        p.loaderVersion = isForgeLike(p.loader) ? loaderVer->text().trimmed() : QString();
         p.ramMb = ram->value();
         p.java = java->text().trimmed().isEmpty() ? QStringLiteral("java") : java->text().trimmed();
         p.autoJava = autoJava->isChecked();
@@ -451,6 +504,8 @@ void MainWindow::connectProfiles() {
         Profile np = store.list[store.current];
         np.name = name;
         np.dir = store.uniqueDir(name);
+        np.playSeconds = 0;
+        np.lastPlayed = 0;
         store.list << np;
         store.current = int(store.list.size()) - 1;
         store.save();
@@ -477,6 +532,8 @@ void MainWindow::connectProfiles() {
         Profile np = store.list[store.current];
         np.name = name;
         np.dir = store.uniqueDir(name);
+        np.playSeconds = 0;
+        np.lastPlayed = 0;
         const QString src = store.dirOf(store.list[store.current]);
         const QString dst = store.root + "/" + np.dir;
         formBox.setEnabled(false);
@@ -545,7 +602,7 @@ void MainWindow::connectContent() {
         QDesktopServices::openUrl(QUrl::fromLocalFile(d));
     });
 
-    QObject::connect(&worker, &Worker::packDone, this, [this](bool ok, QString name, QString mc, int ld) {
+    QObject::connect(&worker, &Worker::packDone, this, [this](bool ok, QString name, QString mc, int ld, QString lv) {
         formBox.setEnabled(true);
         play->setEnabled(true);
         if (!ok) { logLine("No se pudo importar el modpack."); return; }
@@ -553,8 +610,11 @@ void MainWindow::connectContent() {
         QString n = name;
         for (int i = 2; store.nameTaken(n); ++i) n = name + " (" + QString::number(i) + ")";
         np.name = n;
+        np.playSeconds = 0;
+        np.lastPlayed = 0;
         np.version = mc;
         np.loader = ld;
+        np.loaderVersion = lv;
         np.dir = pendingDir;
         np.ramMb = std::max(np.ramMb, std::min(4096, maxRam));
         store.list << np;
@@ -639,7 +699,7 @@ void MainWindow::connectContent() {
         logLine("Exportando el perfil (consulta Modrinth y arma el archivo)...");
         QStringList report;
         bool ok = false;
-        runInThread([&] { ok = exportMrpack(store.root, store.dirOf(pr), pr.name, pr.version, pr.loader, out, opt, report); });
+        runInThread([&] { ok = exportMrpack(store.root, store.dirOf(pr), pr.name, pr.version, pr.loader, pr.loaderVersion, out, opt, report); });
         formBox.setEnabled(true);
         play->setEnabled(true);
         for (const QString &l : report) logLine(l);
@@ -650,6 +710,23 @@ void MainWindow::connectContent() {
         if (addr.isEmpty()) return;
         serverEdit->setText(addr);
         logLine("Servidor de entrada del perfil: " + addr);
+    });
+    QObject::connect(localServerBtn, &QPushButton::clicked, this, [this] {
+        if (!serverDlg) {
+            serverDlg = new LocalServerDialog(this, worker.root, maxRam,
+                [this](const QString &addr) {
+                    serverEdit->setText(addr);
+                    logLine("Servidor de entrada del perfil: " + addr);
+                },
+                [this](bool on, int port) {
+                    localServerBtn->setText(on ? QString("Servidor local\nEn marcha (puerto %1)").arg(port)
+                                               : QString("Servidor local\nUn servidor no premium en tu PC"));
+                });
+        }
+        serverDlg->refresh(versions, ver->currentText(), user->text().trimmed());
+        serverDlg->show();
+        serverDlg->raise();
+        serverDlg->activateWindow();
     });
     QObject::connect(lowBtn, &QPushButton::clicked, [this] {
         if (QMessageBox::question(this, "Ajustes para PC modesta",
@@ -685,7 +762,7 @@ void MainWindow::connectPlay() {
         const Profile pr = store.list[store.current];
         Params p{ver->currentText(), ver->currentData().toString(), pr.user, pr.java, pr.ramMb,
                  pr.preset, pr.extra, pr.loader, pr.autoJava, store.dirOf(pr),
-                 pr.width, pr.height, pr.fullscreen, pr.server, pr.wrapper, pr.envVars, pr.customJar};
+                 pr.width, pr.height, pr.fullscreen, pr.server, pr.wrapper, pr.envVars, pr.customJar, pr.loaderVersion};
         static const QRegularExpression nameRx("^[A-Za-z0-9_]{3,16}$");
         if (p.version.isEmpty()) { logLine("Elegí una versión."); return; }
         if (!nameRx.match(p.user).hasMatch()) {
@@ -725,7 +802,7 @@ void MainWindow::connectPlay() {
         t->start();
     });
 
-    QObject::connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { storeCurrent(); });
+    QObject::connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { recordSession(); if (serverDlg) serverDlg->shutdown(); storeCurrent(); });
 }
 
 QWidget *MainWindow::buildAppearancePage() {
@@ -954,7 +1031,7 @@ void MainWindow::handleDrop(const QStringList &paths) {
         const int n = int(report.filter(QRegularExpression("^Mod instalado: ")).size());
         if (n > 0) {
             notifier->show("Mods instalados", QString("%1 mod(s) en el perfil '%2'.").arg(n).arg(store.list[store.current].name));
-            if (loader->currentIndex() == 0) logLine("Aviso: este perfil es Vanilla. Elegí Fabric o Quilt para que carguen los mods.");
+            if (loader->currentIndex() == 0) logLine("Aviso: este perfil es Vanilla. Elegí un loader (Fabric, Quilt, Forge o NeoForge) para que carguen los mods.");
         }
     }
     if (!packs.isEmpty()) {
@@ -981,6 +1058,88 @@ void MainWindow::checkUpdatesInBackground() {
         const QString msg = QString("Hay %1 actualización(es) de mods en '%2'.").arg(*count).arg(p.name);
         logLine(msg + " Aplicalas desde Contenido > Gestionar mods.");
         notifier->show("Actualizaciones de mods", msg);
+    });
+    QObject::connect(t, &QThread::finished, t, &QObject::deleteLater);
+    t->start();
+}
+
+void MainWindow::updatePlayInfo() {
+    if (!playInfo || store.list.isEmpty()) return;
+    const Profile &p = store.list[store.current];
+    playInfo->setText(p.playSeconds <= 0 && p.lastPlayed <= 0
+        ? QString("Sin partidas todavía.")
+        : "Jugado: " + formatPlayTime(p.playSeconds) + "\nÚltima partida: " + formatLastPlayed(p.lastPlayed));
+}
+
+// Suma la partida en curso (si hay una) al perfil con el que se jugó. Se puede llamar más de una vez: no cuenta doble.
+void MainWindow::recordSession() {
+    if (sessionStart <= 0) return;
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    const qint64 secs = qMax<qint64>(0, now - sessionStart);
+    sessionStart = 0;
+    for (Profile &p : store.list) {
+        if (p.dir != sessionDir) continue;
+        p.playSeconds += secs;
+        p.lastPlayed = now;
+    }
+    store.save();
+    updatePlayInfo();
+    if (secs >= 60) logLine("Partida terminada: " + formatPlayTime(secs) + " de juego.");
+}
+
+void MainWindow::uploadLogToMclogs() {
+    if (uploadingLog) return;
+    QString text = logBox->plainText();
+    if (text.trimmed().isEmpty()) {
+        QMessageBox::information(this, "Subir a mclo.gs", "El registro está vacío.");
+        return;
+    }
+    const int nLines = int(text.count('\n')) + 1;
+    if (QMessageBox::question(this, "Subir a mclo.gs",
+            QString("Se van a subir %1 líneas del registro a mclo.gs, un sitio público de terceros: "
+                    "cualquiera que tenga el link puede leerlo.\n\n"
+                    "Antes de subir se ocultan tu carpeta personal, tus nombres de jugador, los servidores y las IPs, "
+                    "pero el log puede tener otros datos. Revisalo si tenés dudas.\n\n¿Subir?").arg(nLines),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+        return;
+
+    for (const Profile &p : store.list) text = sanitizeForSharing(text, p);
+    const int maxBytes = 8 * 1024 * 1024;   // mclo.gs acepta hasta 10 MiB y 25k líneas; si se pasa, lo acorta él
+    if (text.toUtf8().size() > maxBytes) text = text.right(maxBytes / 4);
+
+    struct Result { bool ok = false; QString url, error; };
+    auto res = std::make_shared<Result>();
+    uploadingLog = true;
+    logBox->uploadButton()->setEnabled(false);
+    logBox->uploadButton()->setText("Subiendo...");
+    QThread *t = QThread::create([res, text] {
+        Http http;
+        QJsonObject body;
+        body["content"] = text;
+        QByteArray resp;
+        if (!http.post("https://api.mclo.gs/1/log", QJsonDocument(body).toJson(QJsonDocument::Compact), resp)) {
+            res->error = "No pude subir el log (¿sin conexión, o mclo.gs lo rechazó?).";
+            return;
+        }
+        const QJsonObject o = QJsonDocument::fromJson(resp).object();
+        if (!o["success"].toBool()) { res->error = "mclo.gs respondió con un error: " + o["error"].toString(QStringLiteral("sin detalle")); return; }
+        const QString url = o["url"].toString();
+        if (!url.startsWith("https://mclo.gs/") || url.contains(' ')) { res->error = "mclo.gs devolvió una respuesta inesperada."; return; }
+        res->url = url;
+        res->ok = true;
+    });
+    QObject::connect(t, &QThread::finished, this, [this, res] {
+        uploadingLog = false;
+        logBox->uploadButton()->setEnabled(true);
+        logBox->uploadButton()->setText("Subir a mclo.gs");
+        if (!res->ok) { logLine(res->error); QMessageBox::warning(this, "Subir a mclo.gs", res->error); return; }
+        QGuiApplication::clipboard()->setText(res->url);
+        logLine("Log subido: " + res->url + " (link copiado al portapapeles)");
+        QMessageBox box(QMessageBox::Information, "Log subido",
+                        "Listo: " + res->url + "\n\nEl link ya está copiado al portapapeles.", QMessageBox::Ok, this);
+        auto *openBtn = box.addButton("Abrir en el navegador", QMessageBox::ActionRole);
+        box.exec();
+        if (box.clickedButton() == openBtn) QDesktopServices::openUrl(QUrl(res->url));
     });
     QObject::connect(t, &QThread::finished, t, &QObject::deleteLater);
     t->start();

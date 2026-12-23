@@ -14,10 +14,14 @@ LogView::LogView(QWidget *parent) : QWidget(parent) {
         row->addWidget(levelBox[i]);
     }
     row->addStretch(1);
+    uploadBtn = new QPushButton("Subir a mclo.gs");
+    uploadBtn->setProperty("small", true);
+    uploadBtn->setToolTip("Sube el registro a mclo.gs y te da un link para compartirlo (te pide confirmación)");
     auto *copy = new QPushButton("Copiar");
     auto *clear = new QPushButton("Limpiar");
     copy->setProperty("small", true);
     clear->setProperty("small", true);
+    row->addWidget(uploadBtn);
     row->addWidget(copy);
     row->addWidget(clear);
     lay->addLayout(row);
@@ -70,6 +74,13 @@ void LogView::append(const QString &text) {
         rebuild();
     }
     if (atBottom) sb->setValue(sb->maximum());
+}
+
+QString LogView::plainText() const {
+    QStringList out;
+    out.reserve(int(lines.size()));
+    for (const Line &l : lines) out << l.text;
+    return out.join('\n');
 }
 
 void LogView::rebuild() {

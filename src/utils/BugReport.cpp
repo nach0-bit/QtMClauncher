@@ -19,13 +19,13 @@ static QString lastLog(const QString &root, int maxLines) {
     return lines.join('\n').right(45000);
 }
 
-static QString sanitize(QString s, const Profile &p) {
+QString sanitizeForSharing(QString s, const Profile &p) {
     const QString home = QDir::homePath();
     if (home.size() > 1) {
         s.replace(home, "~");
         s.replace(QDir::toNativeSeparators(home), "~");
     }
-    if (p.user.size() >= 3)
+    if (p.user.size() >= 3 && p.user != "Player")   // "Player" es el nombre por defecto, no es un dato personal
         s.replace(QRegularExpression("(?<![A-Za-z0-9_])" + QRegularExpression::escape(p.user) + "(?![A-Za-z0-9_])"), "<jugador>");
     if (!p.server.isEmpty()) s.replace(p.server, "<servidor>");
     s.replace(QRegularExpression("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b"), "<ip>");
@@ -34,7 +34,7 @@ static QString sanitize(QString s, const Profile &p) {
 
 void bugReportDialog(QWidget *parent, const QString &root, const Profile &p, const QString &lastJava) {
     const QString java = lastJava.isEmpty() ? p.java : lastJava;
-    static const char *loaders[] = {"Vanilla", "Fabric", "Quilt"};
+    static const char *loaders[] = {"Vanilla", "Fabric", "Quilt", "Forge", "NeoForge"};
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const QString javaInfo = javaVersionOf(java);
     QApplication::restoreOverrideCursor();
@@ -45,12 +45,12 @@ void bugReportDialog(QWidget *parent, const QString &root, const Profile &p, con
     r += "- Launcher: QtMC Launcher 1.0 (Qt " + QString::fromLatin1(qVersion()) + ")\n";
     r += "- SO: " + QSysInfo::prettyProductName() + " / " + QSysInfo::kernelType() + " " + QSysInfo::kernelVersion()
          + " (" + QSysInfo::currentCpuArchitecture() + ")\n";
-    r += "- Minecraft: " + p.version + " (" + loaders[qBound(0, p.loader, 2)] + ")\n";
+    r += "- Minecraft: " + p.version + " (" + loaders[qBound(0, p.loader, 4)] + ")\n";
     r += "- RAM máxima: " + QString::number(p.ramMb) + " MB\n";
     r += "- Java " + QString(lastJava.isEmpty() ? "configurado" : "usado en la última partida") + ": `" + java + "`\n";
     r += "\n```\n" + javaInfo + "\n```\n\n";
     r += "### Últimas líneas del log\n\n````text\n" + lastLog(root, 150) + "\n````\n";
-    r = sanitize(r, p);
+    r = sanitizeForSharing(r, p);
 
     QDialog dlg(parent);
     dlg.setWindowTitle("Reportar un problema");

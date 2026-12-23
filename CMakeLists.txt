@@ -11,6 +11,9 @@ set(SOURCES
     src/main.cpp
     src/core/Http.cpp
     src/core/Http.h
+    src/core/ForgeLoader.cpp
+    src/core/ForgeLoader.h
+    src/models/Loader.h
     src/core/Worker.cpp
     src/core/Worker.h
     src/core/ZipWriter.cpp
@@ -27,6 +30,8 @@ set(SOURCES
     src/ui/MainWindow.h
     src/ui/LogView.cpp
     src/ui/LogView.h
+    src/ui/ServerDialog.cpp
+    src/ui/ServerDialog.h
     src/ui/Theme.cpp
     src/ui/Theme.h
     src/utils/FileManager.cpp

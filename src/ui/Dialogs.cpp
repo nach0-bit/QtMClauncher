@@ -1,4 +1,5 @@
 #include "ui/Dialogs.h"
+#include "models/Loader.h"
 #include "core/Http.h"
 #include "mods/ModManager.h"
 #include "mods/Modrinth.h"
@@ -7,14 +8,13 @@
 #include <vector>
 
 void modrinthDialog(QWidget *parent, const QString &version, const QString &instDir, int loader, int startType) {
-    const bool quilt = loader == 2;
     QDialog dlg(parent);
     dlg.setWindowTitle("Modrinth - Minecraft " + version);
     dlg.resize(620, 500);
     auto *lay = new QVBoxLayout(&dlg);
     auto *row = new QHBoxLayout;
     auto *type = new QComboBox;
-    if (loader != 0) { type->addItem("Mods", 0); type->addItem("Shaders", 1); }
+    if (loader != 0) { type->addItem("Mods", 0); if (loader == LoaderFabric || loader == LoaderQuilt) type->addItem("Shaders", 1); }
     type->addItem("Resource packs", 2);
     { const int si = type->findData(startType); if (si >= 0) type->setCurrentIndex(si); }
     auto *q = new QLineEdit;
@@ -37,12 +37,12 @@ void modrinthDialog(QWidget *parent, const QString &version, const QString &inst
     auto kind = [&] { return type->currentData().toInt(); };
     auto facetsFor = [&](int t) {
         const QString v = QString("[\"versions:%1\"]").arg(version);
-        if (t == 0) return "[" + v + ",[" + QString(quilt ? "\"categories:quilt\",\"categories:fabric\"" : "\"categories:fabric\"") + "],[\"project_type:mod\"]]";
+        if (t == 0) return "[" + v + ",[" + modrinthCategoryFacets(loader) + "],[\"project_type:mod\"]]";
         if (t == 1) return "[" + v + ",[\"categories:iris\"],[\"project_type:shader\"]]";
         return "[" + v + ",[\"project_type:resourcepack\"]]";
     };
     auto loadersFor = [&](int t) {
-        if (t == 0) return QString(quilt ? "[\"quilt\",\"fabric\"]" : "[\"fabric\"]");
+        if (t == 0) return modrinthLoadersJson(loader);
         if (t == 1) return QString("[\"iris\"]");
         return QString("[\"minecraft\"]");
     };
@@ -215,8 +215,9 @@ void skinsDialog(QWidget *parent, const QString &instDir, const QString &userNam
     };
     auto refreshCsl = [&] {
         const bool ok = hasCsl();
-        cslBtn->setEnabled(!ok && loader != 0 && !version.isEmpty());
+        cslBtn->setEnabled(!ok && (loader == LoaderFabric || loader == LoaderQuilt) && !version.isEmpty());
         status->setText(loader == 0 ? "Con Loader Vanilla no se pueden usar skins propios: elegí Fabric o Quilt."
+                        : loader >= LoaderForge ? "Los skins propios con Forge/NeoForge todavía no están soportados (por ahora solo Fabric o Quilt)."
                         : ok ? "CustomSkinLoader está instalado: los skins locales se cargan solos."
                              : "Falta el mod CustomSkinLoader. Instalalo con el botón.");
     };
@@ -352,10 +353,11 @@ void shadersDialog(QWidget *parent, const QString &instDir, const QString &versi
     };
     auto reload = [&] {
         const bool iris = hasMod("iris");
-        irisLbl->setText(loader == 0 ? "Los shaders necesitan Fabric o Quilt (con los mods Iris y Sodium). Elegí uno de esos loaders en el perfil."
+        irisLbl->setText(loader >= LoaderForge ? "Iris es para Fabric y Quilt. Con Forge/NeoForge usá Oculus: buscalo en Modrinth > Mods."
+                      : loader == 0 ? "Los shaders necesitan Fabric o Quilt (con los mods Iris y Sodium). Elegí uno de esos loaders en el perfil."
                          : iris ? "Iris está instalado: los shader packs se pueden activar."
                                 : "Falta el mod Iris (y Sodium). Instalalos con el botón de abajo.");
-        irisBtn->setEnabled(loader != 0 && !iris && !version.isEmpty());
+        irisBtn->setEnabled((loader == LoaderFabric || loader == LoaderQuilt) && !iris && !version.isEmpty());
         searchBtn->setEnabled(loader != 0 && !version.isEmpty());
         const bool on = readProp(irisCfg, "enableShaders") == "true";
         const QString active = readProp(irisCfg, "shaderPack");

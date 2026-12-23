@@ -9,6 +9,9 @@ struct Profile {
     bool fullscreen = false;
     QString server;
     QString wrapper, envVars, customJar;
+    QString loaderVersion;   // Forge/NeoForge: versión elegida ("47.2.0"); vacía = automática
+    qint64 playSeconds = 0;   // tiempo total de juego (segundos)
+    qint64 lastPlayed = 0;    // fin de la última partida (epoch en segundos, 0 = nunca)
 
     QJsonObject toJson() const {
         QJsonObject o;
@@ -19,6 +22,8 @@ struct Profile {
         o["width"] = width;     o["height"] = height;   o["fullscreen"] = fullscreen;
         o["server"] = server;
         o["wrapper"] = wrapper; o["envVars"] = envVars; o["customJar"] = customJar;
+        o["loaderVersion"] = loaderVersion;
+        o["playSeconds"] = playSeconds; o["lastPlayed"] = lastPlayed;
         return o;
     }
     static Profile fromJson(const QJsonObject &o) {
@@ -40,6 +45,9 @@ struct Profile {
         p.wrapper = o["wrapper"].toString();
         p.envVars = o["envVars"].toString();
         p.customJar = o["customJar"].toString();
+        p.loaderVersion = o["loaderVersion"].toString();
+        p.playSeconds = o["playSeconds"].toInteger(0);
+        p.lastPlayed = o["lastPlayed"].toInteger(0);
         return p;
     }
 };

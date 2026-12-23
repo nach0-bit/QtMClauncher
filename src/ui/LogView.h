@@ -6,6 +6,8 @@ class LogView : public QWidget {
 public:
     explicit LogView(QWidget *parent = nullptr);
     void append(const QString &text);
+    QString plainText() const;                       // todo el registro, sin filtros de nivel
+    QPushButton *uploadButton() const { return uploadBtn; }
 
 private:
     enum Level { Info, Warn, Error };
@@ -15,6 +17,7 @@ private:
     Level last = Info;
     QPlainTextEdit *view;
     QCheckBox *levelBox[3];
+    QPushButton *uploadBtn = nullptr;
 
     Level classify(const QString &line) const;
     void write(const Line &l);
