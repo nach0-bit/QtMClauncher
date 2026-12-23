@@ -35,7 +35,7 @@ jobs:
         run: |
           mkdir -p dist
           chmod +x packaging/bundle-linux.sh
-          packaging/bundle-linux.sh build/qtmclauncher dist
+          packaging/bundle-linux.sh build/qtmclauncher "$PWD/dist"
 
       - name: Probar paquete
         run: |
@@ -45,8 +45,8 @@ jobs:
 
       - name: Actualizar tag rolling al último commit
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@https://github.com"
+          git config user.name "github-actions"
+          git config user.email "actions@localhost"
           git tag -f "bin-${{ github.ref_name }}"
           git push -f origin "bin-${{ github.ref_name }}"
 
