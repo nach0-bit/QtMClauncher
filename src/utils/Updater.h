@@ -11,6 +11,9 @@
 QString normalizeChannel(const QString &c);   // devuelve "stable" o "nightly" (por defecto "stable")
 QString installedCommit();                    // "" si es una compilación manual
 QString installedChannel();                   // "stable" / "nightly" / "" si es manual
+// Cómo se instaló: "binary" (paquete precompilado) o "source" (compilado en la PC). Lo escribe Install.sh en
+// install-method, junto al ejecutable. "" si no está (compilación manual).
+QString installMethod();
 
 struct LauncherUpdate {
     bool ok = false;            // se pudo consultar GitHub
