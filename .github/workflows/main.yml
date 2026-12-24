@@ -10,6 +10,11 @@ on:
 permissions:
   contents: write
 
+# Si llegan dos pushes seguidos, cancela el build viejo para que no pise al nuevo.
+concurrency:
+  group: binario-${{ github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   build-linux:
     runs-on: ubuntu-22.04
@@ -41,7 +46,84 @@ jobs:
         run: |
           mkdir -p test-extract
           tar -xzf dist/qtmclauncher-linux-x86_64.tar.gz -C test-extract --strip-components=1
-          env -i PATH=/usr/bin:/bin HOME="$PWD/test-extract" ./test-extract/qtmclauncher --version
+          env -i PATH=/usr/bin:/bin HOME="$PWD/test-extract" ./test-extract/qtmclauncher --version | tee version.txt
+          grep -q "SSL: *yes" version.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binario-linux
+          path: dist/qtmclauncher-linux-x86_64.tar.gz*
+          if-no-files-found: error
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Instalar Qt y MinGW
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_mingw
+          tools: tools_mingw1310
+          cache: true
+
+      - name: Compilar con CMake
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:IQTA_TOOLS\mingw1310_64\bin;$env:PATH"
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DQTMC_LTO=OFF `
+            -DQTMC_COMMIT="${{ github.sha }}" -DQTMC_CHANNEL="${{ github.ref_name }}"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cmake --build build
+
+      - name: Empaquetar con windeployqt
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:IQTA_TOOLS\mingw1310_64\bin;$env:PATH"
+          New-Item -ItemType Directory -Force dist\qtmclauncher | Out-Null
+          Copy-Item build\qtmclauncher.exe dist\qtmclauncher\
+          windeployqt --release --compiler-runtime dist\qtmclauncher\qtmclauncher.exe
+
+      - name: Probar paquete
+        shell: pwsh
+        run: |
+          # PATH mínimo: si falta alguna DLL en la carpeta, falla acá y no en la PC del usuario
+          $env:PATH = "C:\Windows\System32;C:\Windows"
+          $out = .\dist\qtmclauncher\qtmclauncher.exe --version | Out-String
+          Write-Host $out
+          if ($LASTEXITCODE -ne 0 -or $out -notmatch 'SSL:\s+yes') { exit 1 }
+
+      - name: Comprimir y calcular SHA-256
+        shell: pwsh
+        run: |
+          $zip = "qtmclauncher-windows-x86_64.zip"
+          Compress-Archive -Path dist\qtmclauncher -DestinationPath "dist\$zip"
+          $hash = (Get-FileHash "dist\$zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zip" | Out-File -Encoding ascii "dist\$zip.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binario-windows
+          path: dist/qtmclauncher-windows-x86_64.zip*
+          if-no-files-found: error
+
+  publicar:
+    needs: [build-linux, build-windows]
+    # Si Windows falla, el binario de Linux se publica igual.
+    if: ${{ !cancelled() && needs.build-linux.result == 'success' }}
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Juntar los binarios
+        uses: actions/download-artifact@v4
+        with:
+          pattern: binario-*
+          merge-multiple: true
+          path: dist
 
       - name: Actualizar tag rolling al último commit
         run: |
@@ -50,12 +132,10 @@ jobs:
           git tag -f "bin-${{ github.ref_name }}"
           git push -f origin "bin-${{ github.ref_name }}"
 
-      - name: Publicar binario en Releases
+      - name: Publicar binarios en Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: bin-${{ github.ref_name }}
           name: Binario portable (${{ github.ref_name }})
           prerelease: ${{ github.ref_name == 'nightly' }}
-          files: |
-            dist/qtmclauncher-linux-x86_64.tar.gz
-            dist/qtmclauncher-linux-x86_64.tar.gz.sha256
+          files: dist/*
