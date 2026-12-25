@@ -38,7 +38,8 @@ bool Http::getToFile(const QString &url, const QString &path, const std::functio
     req.setTransferTimeout(60000);
     QDir().mkpath(QFileInfo(path).absolutePath());
     QFile f(path + ".part");
-    if (!f.open(QIODevice::WriteOnly)) return false;
+    lastError.clear();
+    if (!f.open(QIODevice::WriteOnly)) { lastError = "no se pudo crear " + path + ": " + f.errorString(); return false; }
     std::unique_ptr<QNetworkReply> r(nam.get(req));
     QObject::connect(r.get(), &QNetworkReply::readyRead, [&] { f.write(r->readAll()); });
     if (prog) QObject::connect(r.get(), &QNetworkReply::downloadProgress, [&](qint64 a, qint64 b) { prog(a, b); });
@@ -47,7 +48,7 @@ bool Http::getToFile(const QString &url, const QString &path, const std::functio
     loop.exec();
     f.write(r->readAll());
     f.close();
-    if (r->error() != QNetworkReply::NoError) { QFile::remove(path + ".part"); return false; }
+    if (r->error() != QNetworkReply::NoError) { lastError = r->errorString(); QFile::remove(path + ".part"); return false; }
     QFile::remove(path);
     return QFile::rename(path + ".part", path);
 }

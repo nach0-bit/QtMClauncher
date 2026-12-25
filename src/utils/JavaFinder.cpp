@@ -1,4 +1,5 @@
 #include "utils/JavaFinder.h"
+#include "utils/Zip.h"
 
 QList<QPair<int, QString>> findJavas(const QString &extraRoot) {
     QList<QPair<int, QString>> out;
@@ -62,10 +63,14 @@ bool downloadJava(Http &http, int req, const QString &root,
     const bool ok = http.getToFile(url, archive, [&](qint64 a, qint64 b) {
         if (b > 0) progress(int(a / 1024), int(b / 1024));
     });
-    if (!ok) { log("ERROR: no se pudo descargar Java."); return false; }
+    if (!ok) { log("ERROR: no se pudo descargar Java: " + http.lastError); return false; }
     log("Extrayendo Java...");
-    const int rc = QProcess::execute("tar", {"-xf", archive, "-C", rt});
+#ifdef Q_OS_WIN
+    const bool extracted = unzipTo(archive, rt, false);
+#else
+    const bool extracted = QProcess::execute("tar", {"-xf", archive, "-C", rt}) == 0;
+#endif
     QFile::remove(archive);
-    if (rc != 0) { log("ERROR: no se pudo extraer Java (¿está instalado `tar`?)."); return false; }
+    if (!extracted) { log("ERROR: no se pudo extraer Java."); return false; }
     return true;
 }

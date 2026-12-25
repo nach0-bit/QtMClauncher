@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(qtmclauncher LANGUAGES CXX)
+project(qtmclauncher LANGUAGES C CXX)   # C: para third_party/miniz
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -46,6 +46,9 @@ set(SOURCES
     src/utils/Notifier.h
     src/utils/Updater.cpp
     src/utils/Updater.h
+    src/utils/Zip.cpp
+    src/utils/Zip.h
+    third_party/miniz/miniz.c
 )
 if(WIN32)
     enable_language(RC)
@@ -53,7 +56,7 @@ if(WIN32)
 endif()
 
 add_executable(qtmclauncher ${SOURCES})
-target_include_directories(qtmclauncher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_include_directories(qtmclauncher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz)
 set_target_properties(qtmclauncher PROPERTIES WIN32_EXECUTABLE ON)
 target_link_libraries(qtmclauncher PRIVATE Qt6::Widgets Qt6::Network)
 

@@ -1,4 +1,5 @@
 #include "utils/FileManager.h"
+#include "utils/Zip.h"
 
 QString sha1File(const QString &p) {
     QFile f(p);
@@ -69,7 +70,7 @@ QString hashFileAlg(const QString &p, QCryptographicHash::Algorithm a) {
 
 bool extractZip(const QString &zip, const QString &dir) {
 #ifdef Q_OS_WIN
-    return QProcess::execute("tar", {"-xf", zip, "-C", dir, "--exclude", "META-INF*"}) == 0;
+    return unzipTo(zip, dir, true);   // extractor propio: no depende de "tar"
 #else
     const QString bundled = QCoreApplication::applicationDirPath() + "/unzip";
     const QString prog = QFileInfo(bundled).isExecutable() ? bundled : QStringLiteral("unzip");
@@ -79,15 +80,15 @@ bool extractZip(const QString &zip, const QString &dir) {
 }
 
 QByteArray readZipEntry(const QString &zip, const QString &entry) {
-    QProcess pr;
 #ifdef Q_OS_WIN
-    pr.start("tar", {"-xOf", zip, entry});
+    return unzipEntry(zip, entry);
 #else
+    QProcess pr;
     const QString bundled = QCoreApplication::applicationDirPath() + "/unzip";
     pr.start(QFileInfo(bundled).isExecutable() ? bundled : QStringLiteral("unzip"), {"-p", zip, entry});
-#endif
     if (!pr.waitForFinished(10000)) { pr.kill(); return {}; }
     return pr.exitCode() == 0 ? pr.readAllStandardOutput() : QByteArray();
+#endif
 }
 
 bool copyDirContents(const QString &src, const QString &dst) {

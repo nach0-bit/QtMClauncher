@@ -1,5 +1,6 @@
 #include "core/ForgeLoader.h"
 #include "models/Loader.h"
+#include "utils/Zip.h"
 #include <QXmlStreamReader>
 
 static QList<int> dottedParts(const QString &s) {
@@ -95,10 +96,7 @@ QString installedLoaderVersion(const QString &root, int loader, const QString &m
 }
 
 QString readInstallerVersionId(const QString &installerJar) {
-    QProcess p;
-    p.start("unzip", {"-p", installerJar, "install_profile.json"});
-    if (!p.waitForFinished(20000) || p.exitCode() != 0) return QString();
-    const QJsonObject o = QJsonDocument::fromJson(p.readAllStandardOutput()).object();
+    const QJsonObject o = QJsonDocument::fromJson(unzipEntry(installerJar, "install_profile.json")).object();
     QString id = o["version"].toString();                        // formato moderno (1.13+)
     if (id.isEmpty()) id = o["versionInfo"].toObject()["id"].toString();   // formato viejo
     return id;

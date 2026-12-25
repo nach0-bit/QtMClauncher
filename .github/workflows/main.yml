@@ -73,7 +73,7 @@ jobs:
         shell: pwsh
         run: |
           $env:PATH = "$env:IQTA_TOOLS\mingw1310_64\bin;$env:PATH"
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DQTMC_LTO=OFF `
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DQTMC_LTO=OFF `
             -DQTMC_COMMIT="${{ github.sha }}" -DQTMC_CHANNEL="${{ github.ref_name }}"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           cmake --build build

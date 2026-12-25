@@ -574,7 +574,7 @@ bool Worker::launch(const Params &pIn) {
             javaPath = found;
             emit log(QString("Java automático: %1 (%2)").arg(fm).arg(found));
         } else {
-            emit log(QString("No encontré Java %1 o superior en /usr/lib/jvm; uso '%2'.").arg(req).arg(p.java));
+            emit log(QString("No encontré Java %1 o superior en el sistema; uso '%2'.").arg(req).arg(p.java));
         }
     }
 
@@ -679,7 +679,7 @@ bool Worker::launch(const Params &pIn) {
     QDir(natDir).removeRecursively();
     QDir().mkpath(natDir);
     for (const QString &n : natives)
-        if (!extractZip(n, natDir)) emit log("Aviso: no se pudo extraer " + n + " (¿está instalado `unzip`?)");
+        if (!extractZip(n, natDir)) emit log("Aviso: no se pudo extraer " + n + " (¿archivo dañado, o falta `unzip`?)");
 #ifndef Q_OS_WIN
     {
         int patched = 0;

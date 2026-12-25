@@ -4,6 +4,7 @@
 
 struct Http {
     QNetworkAccessManager nam;
+    QString lastError;   // motivo del último getToFile() fallido
     bool get(const QString &url, QByteArray &out);
     bool post(const QString &url, const QByteArray &json, QByteArray &out);
     bool getToFile(const QString &url, const QString &path, const std::function<void(qint64, qint64)> &prog = {});
