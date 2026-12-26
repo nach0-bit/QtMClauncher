@@ -1,4 +1,9 @@
 #pragma once
+#include <QString>
+#include <QByteArray>
+
+// Texto de la salida de un programa: UTF-8 si es válido; si no, la codificación del sistema (Java en Windows).
+QString decodeOutput(const QByteArray &bytes);
 #include <QtCore>
 #include <functional>
 

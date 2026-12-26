@@ -224,3 +224,9 @@ QString slugify(const QString &s) {
     r.remove(QRegularExpression("^-+|-+$"));
     return r.isEmpty() ? QStringLiteral("perfil") : r;
 }
+
+QString decodeOutput(const QByteArray &bytes) {
+    QStringDecoder utf8(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
+    const QString s = utf8(bytes);
+    return utf8.hasError() ? QString::fromLocal8Bit(bytes) : s;
+}

@@ -382,7 +382,7 @@ void LocalServerDialog::launchProcess(const QString &java, const QString &dir) {
     proc = p;
     p->setWorkingDirectory(dir);
     p->setProcessChannelMode(QProcess::MergedChannels);
-    QObject::connect(p, &QProcess::readyRead, this, [this, p] { onOutput(QString::fromUtf8(p->readAll())); });
+    QObject::connect(p, &QProcess::readyRead, this, [this, p] { onOutput(decodeOutput(p->readAll())); });
     QObject::connect(p, &QProcess::finished, this, [this, p](int code, QProcess::ExitStatus) {
         if (p != proc) return;
         onFinished(code);

@@ -135,7 +135,11 @@ void MainWindow::buildUi() {
     wrapperEdit = new QLineEdit;
     wrapperEdit->setPlaceholderText("ej: gamemoderun   o   mangohud --dlsym");
     envEdit = new QLineEdit;
+#ifdef Q_OS_WIN
+    envEdit->setPlaceholderText("NOMBRE=valor (varias separadas por espacios)");
+#else
     envEdit->setPlaceholderText("ej: DRI_PRIME=1 __GL_THREADED_OPTIMIZATIONS=1");
+#endif
     manageBtn = new QPushButton("Gestionar mods");
     worldsBtn = new QPushButton("Mundos y backups");
     logsBtn = new QPushButton("Abrir carpeta de logs");
@@ -284,6 +288,11 @@ void MainWindow::buildUi() {
     auto *fLaunch = new QFormLayout(gLaunch);
     fLaunch->addRow("Comando previo", wrapperEdit);
     fLaunch->addRow("Variables de entorno", envEdit);
+#ifdef Q_OS_WIN
+    // gamemode, mangohud y compañía son de Linux: en Windows no se muestra el campo.
+    fLaunch->labelForField(wrapperEdit)->hide();
+    wrapperEdit->hide();
+#endif
     auto *customJarRow = new QHBoxLayout;
     customJarRow->addWidget(customJarEdit, 1);
     customJarRow->addWidget(customJarBrowseBtn);
@@ -782,7 +791,7 @@ void MainWindow::connectPlay() {
         for (int i = 0; i < int(olds.size()) - 19; ++i) QFile::remove(olds[i].absoluteFilePath());
         logFile.setFileName(logDir + "/" + QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss") + "_" + slugify(pr.name) + ".log");
         logFile.open(QIODevice::WriteOnly | QIODevice::Append);
-        logLine("Perfil '" + pr.name + "' - log: " + logFile.fileName());
+        logLine("Perfil '" + pr.name + "' - log: " + QDir::toNativeSeparators(logFile.fileName()));
 
         if (chkBackup->isChecked()) {
             formBox.setEnabled(false);

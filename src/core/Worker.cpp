@@ -479,11 +479,11 @@ bool Worker::prepareForgeLike(Http &http, const Params &p, QString &forgeId) {
     proc.setWorkingDirectory(loadersDir);
     proc.setProcessChannelMode(QProcess::MergedChannels);
     proc.start(java, {"-jar", dest, "--installClient", root});
-    if (!proc.waitForStarted(10000)) { emit log("ERROR: no se pudo ejecutar Java para el instalador (" + java + ")."); return false; }
+    if (!proc.waitForStarted(10000)) { emit log("ERROR: no se pudo ejecutar Java para el instalador (" + QDir::toNativeSeparators(java) + ")."); return false; }
     emit log("Instalando " + name + " (baja y procesa librerías: puede tardar varios minutos)...");
     QString buf;
     auto pump = [&] {
-        buf += QString::fromUtf8(proc.readAll());
+        buf += decodeOutput(proc.readAll());
         buf.remove('\r');
         int nl;
         while ((nl = buf.indexOf('\n')) >= 0) {
@@ -500,8 +500,8 @@ bool Worker::prepareForgeLike(Http &http, const Params &p, QString &forgeId) {
     pump();
     if (!buf.trimmed().isEmpty()) emit log("  [instalador] " + buf.trimmed());
     if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
-        emit log(QString("ERROR: el instalador de %1 terminó con código %2. Mirá las líneas [instalador] de arriba y %3/installer.log.")
-                     .arg(name).arg(proc.exitCode()).arg(loadersDir));
+        emit log(QString("ERROR: el instalador de %1 terminó con código %2. Mirá las líneas [instalador] de arriba y %3.")
+                     .arg(name).arg(proc.exitCode()).arg(QDir::toNativeSeparators(loadersDir + "/installer.log")));
         return false;
     }
 
@@ -572,7 +572,7 @@ bool Worker::launch(const Params &pIn) {
         }
         if (!found.isEmpty()) {
             javaPath = found;
-            emit log(QString("Java automático: %1 (%2)").arg(fm).arg(found));
+            emit log(QString("Java automático: %1 (%2)").arg(fm).arg(QDir::toNativeSeparators(found)));
         } else {
             emit log(QString("No encontré Java %1 o superior en el sistema; uso '%2'.").arg(req).arg(p.java));
         }
@@ -798,7 +798,11 @@ bool Worker::launch(const Params &pIn) {
 #endif
     QString prog = javaPath;
     QStringList fullArgs = args;
+#ifdef Q_OS_WIN
+    const QStringList wr;   // el "comando previo" es cosa de Linux (gamemode, mangohud): en Windows se ignora
+#else
     const QStringList wr = QProcess::splitCommand(p.wrapper);
+#endif
     if (!wr.isEmpty()) {
         prog = wr.first();
         fullArgs = wr.mid(1) + QStringList{javaPath} + args;
@@ -811,7 +815,7 @@ bool Worker::launch(const Params &pIn) {
     emit gameStarted();
     QString output;
     auto grab = [&] {
-        const QString chunk = QString::fromUtf8(proc.readAll());
+        const QString chunk = decodeOutput(proc.readAll());
         if (chunk.isEmpty()) return;
         output += chunk;
         if (output.size() > 400000) output.remove(0, output.size() - 400000);
