@@ -643,7 +643,10 @@ bool Worker::launch(const Params &pIn) {
     if (!fetchTask(http, {ai["url"].toString(), idxPath, ai["sha1"].toString()})) {
         emit log("ERROR: no se pudo bajar el índice de assets."); return false;
     }
-    QFile af(idxPath); af.open(QIODevice::ReadOnly);
+    QFile af(idxPath);
+    if (!af.open(QIODevice::ReadOnly)) {
+        emit log("ERROR: no se pudo abrir el índice de assets."); return false;
+    }
     const QJsonObject idx = QJsonDocument::fromJson(af.readAll()).object();
     af.close();
     const QJsonObject objs = idx["objects"].toObject();

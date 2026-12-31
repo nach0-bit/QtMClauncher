@@ -102,7 +102,7 @@ static QImage skinFront(const QImage &src, bool &slim) {
     QPainter p(&out);
     auto draw = [&](int sx, int sy, int w, int h, int dx, int dy, bool mirror = false) {
         QImage part = img.copy(sx * k, sy * k, w * k, h * k);
-        if (mirror) part = part.mirrored(true, false);
+        if (mirror) part = part.flipped(Qt::Horizontal);
         p.drawImage(dx * k, dy * k, part);
     };
     draw(8, 8, 8, 8, 4, 0);

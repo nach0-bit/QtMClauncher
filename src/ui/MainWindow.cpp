@@ -790,7 +790,9 @@ void MainWindow::connectPlay() {
         const QFileInfoList olds = QDir(logDir).entryInfoList({"*.log"}, QDir::Files, QDir::Name);
         for (int i = 0; i < int(olds.size()) - 19; ++i) QFile::remove(olds[i].absoluteFilePath());
         logFile.setFileName(logDir + "/" + QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss") + "_" + slugify(pr.name) + ".log");
-        logFile.open(QIODevice::WriteOnly | QIODevice::Append);
+        if (!logFile.open(QIODevice::WriteOnly | QIODevice::Append)) {
+            logLine("AVISO: no se pudo abrir el archivo de log: " + QDir::toNativeSeparators(logFile.fileName()));
+        }
         logLine("Perfil '" + pr.name + "' - log: " + QDir::toNativeSeparators(logFile.fileName()));
 
         if (chkBackup->isChecked()) {
