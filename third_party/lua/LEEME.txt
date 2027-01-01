@@ -1,0 +1,1 @@
+Se quitaron liolib, loslib, loadlib, ldblib y linit: los plugins no tienen acceso a archivos, procesos ni módulos.

@@ -45,6 +45,7 @@ signals:
     void javaResolved(QString);
     void loaderResolved(QString);   // versión de Forge/NeoForge que se eligió, para fijarla en el perfil
     void gameStarted();   // el proceso de Minecraft arrancó
+    void gameCrashed(int code);   // Minecraft cerró con error (no por tocar "Detener")
     void gameStopped();   // el proceso de Minecraft terminó
 
 private:

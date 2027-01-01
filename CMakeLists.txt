@@ -49,14 +49,23 @@ set(SOURCES
     src/utils/Zip.cpp
     src/utils/Zip.h
     third_party/miniz/miniz.c
+    src/plugins/PluginManager.cpp
+    src/plugins/PluginManager.h
+    src/ui/PluginsPage.cpp
+    src/ui/PluginsPage.h
 )
 if(WIN32)
     enable_language(RC)
     list(APPEND SOURCES qtmclauncher.rc)
 endif()
 
+# Lua 5.4 para los plugins. Se compila como C++: así sus errores son excepciones y no saltos (longjmp) sobre objetos C++.
+file(GLOB LUA_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lua/*.c)
+set_source_files_properties(${LUA_SOURCES} PROPERTIES LANGUAGE CXX)
+list(APPEND SOURCES ${LUA_SOURCES})
+
 add_executable(qtmclauncher ${SOURCES})
-target_include_directories(qtmclauncher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz)
+target_include_directories(qtmclauncher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lua)
 set_target_properties(qtmclauncher PROPERTIES WIN32_EXECUTABLE ON)
 target_link_libraries(qtmclauncher PRIVATE Qt6::Widgets Qt6::Network)
 

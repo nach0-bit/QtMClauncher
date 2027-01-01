@@ -7,6 +7,7 @@
 #include <memory>
 
 class LocalServerDialog;
+class PluginsPage;
 
 QIcon makeAppIcon();
 
@@ -83,6 +84,8 @@ private:
     QTabWidget *tabs = nullptr;
     QLabel *updStatus = nullptr;
     LocalServerDialog *serverDlg = nullptr;
+    PluginsPage *plugins = nullptr;
+    QVariantMap pluginProfile(const Profile &p) const;   // lo que los plugins pueden ver del perfil
     QPushButton *localServerBtn = nullptr;
     QLabel *playInfo = nullptr;
     QLineEdit *loaderVer = nullptr;   // Forge/NeoForge: versión elegida (vacía = automática)

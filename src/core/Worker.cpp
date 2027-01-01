@@ -838,6 +838,7 @@ bool Worker::launch(const Params &pIn) {
     const int code = proc.exitCode();
     emit log(QString("Minecraft cerró (código %1).").arg(code));
     if (code != 0 && !stopFlag) {
+        emit gameCrashed(code);
         emit log("=== Diagnóstico ===");
         for (const QString &l : diagnose(output)) emit log(l);
     }

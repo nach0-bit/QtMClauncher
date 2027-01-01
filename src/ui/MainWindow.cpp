@@ -3,6 +3,7 @@
 #include "mods/Modrinth.h"
 #include "ui/Dialogs.h"
 #include "ui/ServerDialog.h"
+#include "ui/PluginsPage.h"
 #include "models/Loader.h"
 #include "ui/Theme.h"
 #include "utils/BugReport.h"
@@ -351,12 +352,27 @@ void MainWindow::buildUi() {
 
     tabs->addTab(buildAppearancePage(), "Apariencia");
 
+    auto *pgPlugins = newPage("Plugins");
+    plugins = new PluginsPage(worker.root + "/plugins", cfg);
+    pgPlugins->addWidget(plugins, 1);
+
     auto *logPage = new QWidget;
     auto *ll = new QVBoxLayout(logPage);
     ll->setContentsMargins(4, 14, 4, 4);
     ll->addWidget(logBox, 1);
     tabs->addTab(logPage, "Registro");
     QObject::connect(logBox->uploadButton(), &QPushButton::clicked, this, [this] { uploadLogToMclogs(); });
+
+    PluginManager &pm = plugins->manager();
+    pm.onLog = [this](const QString &line) { logLine(line); };
+    pm.onMessage = [this](const QString &text) {
+        QMessageBox box(QMessageBox::Information, "Plugin", text, QMessageBox::Ok, this);
+        box.setTextFormat(Qt::PlainText);
+        box.exec();
+    };
+    pm.profileInfo = [this] { return store.list.isEmpty() ? QVariantMap() : pluginProfile(store.list[store.current]); };
+    // Se cargan cuando la ventana ya está armada y el perfil elegido.
+    QTimer::singleShot(0, this, [this] { plugins->manager().reload(); });
 
     auto *rootLay = new QHBoxLayout(this);
     rootLay->setContentsMargins(0, 0, 0, 0);
@@ -394,7 +410,22 @@ void MainWindow::connectWorker() {
         sessionStart = QDateTime::currentSecsSinceEpoch();
         sessionDir = store.list[store.current].dir;
     });
-    QObject::connect(&worker, &Worker::gameStopped, this, [this] { recordSession(); });
+    QObject::connect(&worker, &Worker::gameStopped, this, [this] {
+        const qint64 secs = sessionStart > 0 ? qMax<qint64>(0, QDateTime::currentSecsSinceEpoch() - sessionStart) : 0;
+        recordSession();
+        for (const Profile &p : store.list) {
+            if (p.dir != sessionDir) continue;
+            QVariantMap e = pluginProfile(p);
+            e["seconds"] = secs;
+            plugins->manager().emitEvent("game_exit", e);
+            break;
+        }
+    });
+    QObject::connect(&worker, &Worker::gameCrashed, this, [this](int code) {
+        QVariantMap e = pluginProfile(store.list[store.current]);
+        e["code"] = code;
+        plugins->manager().emitEvent("crash", e);
+    });
     QObject::connect(&worker, &Worker::loaderResolved, this, [this](const QString &v) {
         // La primera vez queda fijada la versión elegida, para que una versión nueva de Forge no cambie el perfil sola.
         if (!isForgeLike(loader->currentIndex()) || !loaderVer->text().trimmed().isEmpty()) return;
@@ -794,6 +825,7 @@ void MainWindow::connectPlay() {
             logLine("AVISO: no se pudo abrir el archivo de log: " + QDir::toNativeSeparators(logFile.fileName()));
         }
         logLine("Perfil '" + pr.name + "' - log: " + QDir::toNativeSeparators(logFile.fileName()));
+        plugins->manager().emitEvent("before_play", pluginProfile(pr));
 
         if (chkBackup->isChecked()) {
             formBox.setEnabled(false);
@@ -1154,4 +1186,8 @@ void MainWindow::uploadLogToMclogs() {
     });
     QObject::connect(t, &QThread::finished, t, &QObject::deleteLater);
     t->start();
+}
+
+QVariantMap MainWindow::pluginProfile(const Profile &p) const {
+    return {{"profile", p.name}, {"version", p.version}, {"loader", loaderLabel(p.loader)}, {"user", p.user}};
 }

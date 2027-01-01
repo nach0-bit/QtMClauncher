@@ -1,0 +1,6 @@
+{
+  "name": "Ejemplo",
+  "version": "1.0",
+  "author": "QtMC",
+  "description": "Avisa qué vas a jugar, suma el tiempo de la sesión y agrega un botón."
+}

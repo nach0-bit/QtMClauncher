@@ -82,6 +82,12 @@ cmake --build build -j"$(nproc)"
 
 ---
 
+## Plugins
+
+El launcher admite extensiones escritas en Lua (pestaña *Plugins*). Cómo hacer una: [`docs/PLUGINS.md`](docs/PLUGINS.md).
+
+---
+
 ## Documentación del código
 
 Si querés entender cómo está hecho o colaborar, empezá por [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md): mapa del
