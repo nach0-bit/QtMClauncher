@@ -413,6 +413,7 @@ void MainWindow::connectWorker() {
     QObject::connect(&worker, &Worker::gameStopped, this, [this] {
         const qint64 secs = sessionStart > 0 ? qMax<qint64>(0, QDateTime::currentSecsSinceEpoch() - sessionStart) : 0;
         recordSession();
+        updatePlayInfo();   // puente: vuelve al texto normal
         for (const Profile &p : store.list) {
             if (p.dir != sessionDir) continue;
             QVariantMap e = pluginProfile(p);
@@ -803,6 +804,14 @@ void MainWindow::connectPlay() {
         Params p{ver->currentText(), ver->currentData().toString(), pr.user, pr.java, pr.ramMb,
                  pr.preset, pr.extra, pr.loader, pr.autoJava, store.dirOf(pr),
                  pr.width, pr.height, pr.fullscreen, pr.server, pr.wrapper, pr.envVars, pr.customJar, pr.loaderVersion};
+        if (!bridge) bridge = new GameBridge(this);
+        p.envVars += bridge->env();
+        bridge->onStatus = [this](const QJsonObject &s) {
+            const QString st = s["state"].toString();
+            const QString donde = st == "server" ? "En " + s["server"].toString()
+                                : st == "singleplayer" ? QString("Un jugador") : QString("En el menú");
+            playInfo->setText(donde + "\n" + QString::number(s["fps"].toInt()) + " FPS");
+        };
         static const QRegularExpression nameRx("^[A-Za-z0-9_]{3,16}$");
         if (p.version.isEmpty()) { logLine("Elegí una versión."); return; }
         if (!nameRx.match(p.user).hasMatch()) {

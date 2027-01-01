@@ -1,4 +1,5 @@
 #pragma once
+#include "ipc/GameBridge.h"
 #include "core/Worker.h"
 #include "models/Profile.h"
 #include "ui/LogView.h"
@@ -87,6 +88,7 @@ private:
     PluginsPage *plugins = nullptr;
     QVariantMap pluginProfile(const Profile &p) const;   // lo que los plugins pueden ver del perfil
     QPushButton *localServerBtn = nullptr;
+    GameBridge *bridge = nullptr;
     QLabel *playInfo = nullptr;
     QLineEdit *loaderVer = nullptr;   // Forge/NeoForge: versión elegida (vacía = automática)
     qint64 sessionStart = 0;   // inicio de la partida en curso (epoch en segundos), 0 = ninguna
